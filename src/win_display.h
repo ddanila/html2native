@@ -1,3 +1,8 @@
+#if _WIN32_WINNT < 0x0600
+#define H2N_UTF_FLAGS 0
+#else
+#define H2N_UTF_FLAGS WC_ERR_INVALID_CHARS
+#endif
 #include <windowsx.h>
 #include <commdlg.h>
 #include <tilefinch/transfers.h>
@@ -50,7 +55,7 @@ static void insert(wchar_t c) {
     return;
   int two = pair[0] && c >= 0xdc00 && c < 0xe000;
   char utf[4];
-  int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, pair + !two,
+  int n = WideCharToMultiByte(CP_UTF8, H2N_UTF_FLAGS, pair + !two,
                               1 + two, utf, sizeof utf, NULL, NULL);
   if (n)
     tilefinch_view_insert_text(page, utf, n);
@@ -63,6 +68,7 @@ static LRESULT CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     return 0;
   case WM_ERASEBKGND:
     return 1;
+#ifdef WM_DPICHANGED
   case WM_DPICHANGED: {
     RECT *suggest = (RECT *)lp;
     SetWindowPos(w, NULL, suggest->left, suggest->top,
@@ -70,6 +76,7 @@ static LRESULT CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                  SWP_NOZORDER | SWP_NOACTIVATE);
     return 0;
   }
+#endif
   case WM_PAINT: {
     PAINTSTRUCT ps;
     HDC dc = BeginPaint(w, &ps);
@@ -213,7 +220,7 @@ static int transfer(TilefinchView *v, uint64_t id, const wchar_t *path,
   const wchar_t *p = wcsrchr(path, L'\\');
   LARGE_INTEGER n;
   int valid =
-      WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, p ? p + 1 : path, -1,
+      WideCharToMultiByte(CP_UTF8, H2N_UTF_FLAGS, p ? p + 1 : path, -1,
                           base, sizeof base, NULL, NULL) &&
       GetFileSizeEx(f, &n) && n.QuadPart >= 0 &&
       n.QuadPart <= TILEFINCH_FILE_LIMIT;

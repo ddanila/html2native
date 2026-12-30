@@ -1,0 +1,142 @@
+--- a/core/shared/platform/windows/platform_internal.h
++++ b/core/shared/platform/windows/platform_internal.h
+@@ -60,7 +60,6 @@
+ /* Default thread priority */
+ #define BH_THREAD_DEFAULT_PRIORITY 0
+ 
+-typedef SSIZE_T ssize_t;
+ 
+ typedef void *korp_thread;
+ typedef void *korp_tid;
+@@ -68,7 +67,7 @@
+ typedef void *korp_sem;
+ 
+ typedef struct {
+-    SRWLOCK lock;
++    CRITICAL_SECTION lock;
+     bool exclusive;
+ } korp_rwlock;
+ 
+@@ -164,15 +163,7 @@
+     } raw;
+ } windows_handle;
+ 
+-typedef struct windows_dir_stream {
+-    // Enough space for the wide filename and the info struct itself
+-    char info_buf[PATH_MAX * sizeof(wchar_t) + sizeof(FILE_ID_BOTH_DIR_INFO)];
+-    char current_entry_name[PATH_MAX];
+-    // An offset into info_buf to read the next entry from
+-    DWORD cursor;
+-    int cookie;
+-    windows_handle *handle;
+-} windows_dir_stream;
++typedef struct windows_dir_stream windows_dir_stream; /* No WASI filesystem. */
+ 
+ typedef windows_dir_stream *os_dir_stream;
+ 
+--- a/core/shared/platform/windows/win_thread.c
++++ b/core/shared/platform/windows/win_thread.c
+@@ -606,7 +606,7 @@
+ {
+     bh_assert(lock);
+ 
+-    InitializeSRWLock(&(lock->lock));
++    InitializeCriticalSection(&(lock->lock));
+     lock->exclusive = false;
+ 
+     return BHT_OK;
+@@ -617,7 +617,7 @@
+ {
+     bh_assert(lock);
+ 
+-    AcquireSRWLockShared(&(lock->lock));
++    EnterCriticalSection(&(lock->lock));
+ 
+     return BHT_OK;
+ }
+@@ -627,7 +627,7 @@
+ {
+     bh_assert(lock);
+ 
+-    AcquireSRWLockExclusive(&(lock->lock));
++    EnterCriticalSection(&(lock->lock));
+     lock->exclusive = true;
+ 
+     return BHT_OK;
+@@ -640,10 +640,10 @@
+ 
+     if (lock->exclusive) {
+         lock->exclusive = false;
+-        ReleaseSRWLockExclusive(&(lock->lock));
++        LeaveCriticalSection(&(lock->lock));
+     }
+     else {
+-        ReleaseSRWLockShared(&(lock->lock));
++        LeaveCriticalSection(&(lock->lock));
+     }
+ 
+     return BHT_OK;
+@@ -652,7 +652,7 @@
+ int
+ os_rwlock_destroy(korp_rwlock *lock)
+ {
+-    (void)lock;
++    DeleteCriticalSection(&lock->lock);
+ 
+     return BHT_OK;
+ }
+--- a/core/shared/platform/windows/win_socket.c
++++ b/core/shared/platform/windows/win_socket.c
+@@ -258,26 +258,9 @@
+ int
+ os_socket_inet_network(bool is_ipv4, const char *cp, bh_ip_addr_buffer_t *out)
+ {
+-    if (!cp)
+-        return BHT_ERROR;
+-
+-    if (is_ipv4) {
+-        if (inet_pton(AF_INET, cp, &out->ipv4) != 1) {
+-            return BHT_ERROR;
+-        }
+-        /* Note: ntohl(INADDR_NONE) == INADDR_NONE */
+-        out->ipv4 = ntohl(out->ipv4);
+-    }
+-    else {
+-        if (inet_pton(AF_INET6, cp, out->ipv6) != 1) {
+-            return BHT_ERROR;
+-        }
+-        for (int i = 0; i < 8; i++) {
+-            out->ipv6[i] = ntohs(out->ipv6[i]);
+-        }
+-    }
+-
+-    return BHT_OK;
++    /* Offline host has no socket API. */
++    (void)is_ipv4; (void)cp; (void)out;
++    return BHT_ERROR;
+ }
+ 
+ int
+--- a/core/iwasm/common/iwasm_common.cmake
++++ b/core/iwasm/common/iwasm_common.cmake
+@@ -61,7 +61,8 @@
+   endif ()
+ elseif (WAMR_BUILD_TARGET STREQUAL "X86_32")
+   if (WAMR_BUILD_PLATFORM STREQUAL "windows")
+-    set (source_all ${c_source_all} ${IWASM_COMMON_DIR}/arch/invokeNative_ia32.asm)
++    configure_file(${IWASM_COMMON_DIR}/arch/invokeNative_ia32.s ${CMAKE_CURRENT_BINARY_DIR}/invokeNative_ia32.S COPYONLY)
++    set (source_all ${c_source_all} ${CMAKE_CURRENT_BINARY_DIR}/invokeNative_ia32.S)
+   else ()
+     set (source_all ${c_source_all} ${IWASM_COMMON_DIR}/arch/invokeNative_ia32.s)
+   endif ()
+--- a/core/iwasm/common/arch/invokeNative_ia32.s
++++ b/core/iwasm/common/arch/invokeNative_ia32.s
+@@ -5,7 +5,7 @@
+ 
+     .text
+     .align 2
+-#ifndef BH_PLATFORM_DARWIN
++#if !defined(BH_PLATFORM_DARWIN) && !defined(_WIN32)
+ .globl invokeNative
+     .type   invokeNative, @function
+ invokeNative:

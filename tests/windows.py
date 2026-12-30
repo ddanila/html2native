@@ -10,7 +10,7 @@ import tempfile
 root = Path("build")
 runner = [os.environ["WINE"]] if os.getenv("WINE") else []
 cli = [sys.executable, "html2native"]
-target = ["--target", "windows-x86_64"]
+target = ["--target", os.getenv("H2N_TARGET", "windows-x86_64")]
 
 
 def package(source, exe, *args):

@@ -2,34 +2,46 @@
 set -euo pipefail
 pin=d8ec5f146ce80e2a49d516ddabd8103afe862de4
 root=$PWD
-mkdir -p build/win
-if [[ ! -d build/wengine/.git ]]; then
-  git init -q build/wengine
-  git -C build/wengine config core.autocrlf false
-  git -C build/wengine -c core.autocrlf=false fetch --depth 1 https://github.com/stjanovitz/tilefinch.git "$pin"
-  git -C build/wengine -c core.autocrlf=false checkout -q --detach FETCH_HEAD
-  git -C build/wengine apply ../../patches/desktop.patch
-  git -C build/wengine apply ../../patches/windows.patch
+out=build
+toolchain=win
+compiler=x86_64-w64-mingw32-gcc
+testflags=()
+if [[ ${1:-} == legacy ]]; then
+  shift
+  out=build/legacy
+  compiler=i686-w64-mingw32-gcc
+  toolchain=legacy
+  testflags=(-march=pentium3 -mno-sse2 -D_WIN32_WINNT=0x0501 -Wl,--major-subsystem-version,5,--minor-subsystem-version,1)
 fi
-test "$(git -C build/wengine rev-parse HEAD)" = "$pin"
-cmp TILEFINCH-LICENSE build/wengine/LICENSE
+mkdir -p $out/win
+if [[ ! -d $out/wengine/.git ]]; then
+  git init -q $out/wengine
+  git -C $out/wengine config core.autocrlf false
+  git -C $out/wengine -c core.autocrlf=false fetch --depth 1 https://github.com/stjanovitz/tilefinch.git "$pin"
+  git -C $out/wengine -c core.autocrlf=false checkout -q --detach FETCH_HEAD
+  git -C $out/wengine apply "$root"/patches/desktop.patch
+  git -C $out/wengine apply "$root"/patches/windows.patch
+  if [[ $toolchain == legacy ]]; then
+    git -C $out/wengine apply "$root"/patches/legacy.patch
+  fi
+fi
+test "$(git -C $out/wengine rev-parse HEAD)" = "$pin"
+cmp TILEFINCH-LICENSE $out/wengine/LICENSE
 if [[ ${MSYSTEM:-} == UCRT64 ]]; then
   opts=(-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_FLAGS="-D_WIN32_WINNT=0x0A00 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -ffunction-sections -fdata-sections" -DLIB_EAY="$(cygpath -m /ucrt64/lib/libcrypto.a)" -DZLIB_LIBRARY="$(cygpath -m /ucrt64/lib/libz.a)")
   root=$(cygpath -m "$root")
 else
   # The host bootstrap generator must have run on the same pinned JS.
-  cp build/engine/src/generated/js_bootstrap*.c build/wengine/src/generated/
-  cp build/engine/src/bootstrap/generated.sha256 build/wengine/src/bootstrap/
-  cp -r build/sys/usr/include/curl build/windows/include/
-  opts=(-DCMAKE_TOOLCHAIN_FILE="$root/tools/win.cmake" -DOPENSSL_ROOT_DIR="$root/build/windows" -DLIB_EAY="$root/build/windows/lib/libcrypto.a" -DOPENSSL_INCLUDE_DIR="$root/build/windows/include")
+  cp build/engine/src/generated/js_bootstrap*.c $out/wengine/src/generated/
+  cp build/engine/src/bootstrap/generated.sha256 $out/wengine/src/bootstrap/
+  cp -r build/sys/usr/include/curl $out/windows/include/
+  opts=(-DCMAKE_TOOLCHAIN_FILE="$root/tools/$toolchain.cmake" -DOPENSSL_ROOT_DIR="$root/$out/windows" -DLIB_EAY="$root/$out/windows/lib/libcrypto.a" -DOPENSSL_INCLUDE_DIR="$root/$out/windows/include")
 fi
-(cd build/wengine && cmake --preset library-appliance -G Ninja -B ../win -DH2N_ROOT="$root" -DTILEFINCH_LIBRARY_WASM=ON -DTILEFINCH_LOCAL_PAYLOADS=ON -DPSP_BROWSER_USE_COMPILER_CACHE=OFF -DTILEFINCH_LIBRARY_BRIDGE=OFF -DOPENSSL_USE_STATIC_LIBS=TRUE -DZLIB_USE_STATIC_LIBS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "${opts[@]}" "$@")
+(cd $out/wengine && cmake --preset library-appliance -G Ninja -B ../win -DH2N_ROOT="$root" -DTILEFINCH_LIBRARY_WASM=ON -DTILEFINCH_LOCAL_PAYLOADS=ON -DPSP_BROWSER_USE_COMPILER_CACHE=OFF -DTILEFINCH_LIBRARY_BRIDGE=OFF -DOPENSSL_USE_STATIC_LIBS=TRUE -DZLIB_USE_STATIC_LIBS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "${opts[@]}" "$@")
 if [[ ${MSYSTEM:-} == UCRT64 ]]; then
-  cmake --build build/win --target regenerate_tilefinch_bootstrap -j "${JOBS:-4}"
+  cmake --build $out/win --target regenerate_tilefinch_bootstrap -j "${JOBS:-4}"
   compiler=gcc
-else
-  compiler=x86_64-w64-mingw32-gcc
 fi
-tools/win-notices
-cmake --build build/win --target runtime -j "${JOBS:-4}"
-"$compiler" -static -Os -finput-charset=UTF-8 tests/desktop.c -o build/desktop.exe -lgdi32 -lpsapi
+tools/win-notices "$out"
+cmake --build $out/win --target runtime -j "${JOBS:-4}"
+"$compiler" -static -Os -finput-charset=UTF-8 tests/desktop.c -o "$out/desktop.exe" "${testflags[@]}" -lgdi32 -lpsapi

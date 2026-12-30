@@ -1,0 +1,96 @@
+diff --git a/cmake/wamr/CMakeLists.txt b/cmake/wamr/CMakeLists.txt
+index dc9b4a1..e38999b 100644
+--- a/cmake/wamr/CMakeLists.txt
++++ b/cmake/wamr/CMakeLists.txt
+@@ -29,7 +29,13 @@ else()
+     set(WAMR_BUILD_TARGET "X86_32")
+ endif()
+ 
+-set(WAMR_ROOT_DIR "${TILEFINCH_WAMR_SOURCE_DIR}")
++set(WAMR_ROOT_DIR "${CMAKE_CURRENT_BINARY_DIR}/xp-wamr")
++if(NOT EXISTS "${WAMR_ROOT_DIR}/.xp-patched")
++file(COPY "${TILEFINCH_WAMR_SOURCE_DIR}/" DESTINATION "${WAMR_ROOT_DIR}")
++execute_process(COMMAND patch -p1 -i "${H2N_ROOT}/patches/wamr-xp.patch"
++    WORKING_DIRECTORY "${WAMR_ROOT_DIR}" COMMAND_ERROR_IS_FATAL ANY)
++file(TOUCH "${WAMR_ROOT_DIR}/.xp-patched")
++endif()
+ # MinGW uses explicit interpreter bounds checks instead of MSVC SEH.
+ set(WAMR_DISABLE_HW_BOUND_CHECK 1)
+ set(WAMR_BUILD_INTERP 1)
+diff --git a/src/fetch/fetch_transfer.c b/src/fetch/fetch_transfer.c
+index 1912082..f2922e5 100644
+--- a/src/fetch/fetch_transfer.c
++++ b/src/fetch/fetch_transfer.c
+@@ -68,17 +68,7 @@ bool fetch_url_names_local_network(const char *url)
+     const char *host = url + parsed.host_offset;
+     size_t length = parsed.host_length;
+     if (parsed.ipv6_literal) {
+-#if defined(AF_INET6) && !defined(__PSP__)
+-        char literal[64];
+-        unsigned char ipv6[16];
+-        if (length < 3u || length - 2u >= sizeof(literal)) return false;
+-        memcpy(literal, host + 1u, length - 2u);
+-        literal[length - 2u] = '\0';
+-        return inet_pton(AF_INET6, literal, ipv6) == 1
+-            && fetch_private_ipv6(ipv6);
+-#else
+-        return false;
+-#endif
++        return true; /* Treat every IPv6 host as private in the offline host. */
+     }
+     unsigned char ipv4[4];
+     switch (tilefinch_host_ipv4(host, length, ipv4)) {
+diff --git a/src/fetch_peer.h b/src/fetch_peer.h
+index 77944fa..7da97f9 100644
+--- a/src/fetch_peer.h
++++ b/src/fetch_peer.h
+@@ -65,20 +65,8 @@ static inline int fetch_private_network_prerequisite(
+     (void) local_ip; (void) primary_port; (void) local_port;
+     FetchPrivateNetworkGuard *guard = opaque;
+     if (guard == NULL || !guard->required) return CURL_PREREQFUNC_OK;
+-    /* libcurl supplies a numeric peer, not a socket address. Parse into
+-       bytes directly: writing sockaddr_in and reading sockaddr_storage
+-       through an unrelated pointer can lose the family under optimization. */
+-    unsigned char ipv4[4];
+-    if (primary_ip && inet_pton(AF_INET, primary_ip, ipv4) == 1) {
+-        if (!fetch_private_ipv4(ipv4)) return CURL_PREREQFUNC_OK;
+-    }
+-#if defined(AF_INET6) && !defined(__PSP__)
+-    else {
+-        unsigned char ipv6[16];
+-        if (primary_ip && inet_pton(AF_INET6, primary_ip, ipv6) == 1
+-            && !fetch_private_ipv6(ipv6)) return CURL_PREREQFUNC_OK;
+-    }
+-#endif
++    /* The offline host never permits network transfers. */
++    (void)primary_ip;
+     guard->blocked = true;
+     return CURL_PREREQFUNC_ABORT;
+ }
+diff --git a/src/platform.c b/src/platform.c
+index df8e323..c9c7388 100644
+--- a/src/platform.c
++++ b/src/platform.c
+@@ -350,7 +350,7 @@ TilefinchDateFormat tilefinch_platform_preferred_date_format(void)
+ }
+ 
+ #include <windows.h>
+-#include <bcrypt.h>
++#include <wincrypt.h>
+ bool tilefinch_platform_secure_random(void *data, size_t length)
+ {
+     if (data == NULL && length != 0) return false;
+@@ -359,7 +359,12 @@ bool tilefinch_platform_secure_random(void *data, size_t length)
+                                                 data, length);
+     }
+ #if defined(_WIN32)
+-    return length <= ULONG_MAX && BCryptGenRandom(NULL, data, (ULONG)length, BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0;
++    HCRYPTPROV provider;
++    if (!CryptAcquireContextW(&provider, NULL, NULL, PROV_RSA_FULL,
++                              CRYPT_VERIFYCONTEXT | CRYPT_SILENT)) return false;
++    BOOL ok = CryptGenRandom(provider, (DWORD)length, data);
++    CryptReleaseContext(provider, 0);
++    return ok != FALSE;
+ #elif defined(__APPLE__)
+     arc4random_buf(data, length);
+     return true;

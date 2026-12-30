@@ -2,12 +2,13 @@
 set -euo pipefail
 export LC_ALL=C
 shopt -s globstar
-font=$(sed -n 's/^PSP_BROWSER_SANS_FONT:[^=]*=//p' build/win/CMakeCache.txt)
+out=${1:-build}
+font=$(sed -n 's/^PSP_BROWSER_SANS_FONT:[^=]*=//p' $out/win/CMakeCache.txt)
 if [[ ${MSYSTEM:-} == UCRT64 ]]; then
  font=$(cygpath -u "$font")
  extra=(/ucrt64/share/licenses/{openssl,zlib,winpthreads,mingw-w64-crt,gcc-libs}/**/*)
 else
- extra=(build/openssl-3.5.10/LICENSE.txt build/zlib-1.3.1/README)
+ extra=($out/openssl-3.5.10/LICENSE.txt $out/zlib-1.3.1/README)
  for pkg in mingw-w64-common gcc-mingw-w64-base;do
    path=/usr/share/doc/$pkg/copyright
    [[ -f build/mingw$path ]] && path=build/mingw$path
@@ -17,11 +18,11 @@ else
 fi
 test -s "${font%/ttf/*}/LICENSE"
 {
- for f in NOTICE LICENSE TILEFINCH-LICENSE build/wengine/THIRD_PARTY_NOTICES.md build/wengine/fonts/LICENSE-* build/wengine/third_party/public_suffix/LICENSE* \
-  build/wengine/third_party/notices/**/* "${font%/ttf/*}/LICENSE" "${extra[@]}"; do
+ for f in NOTICE LICENSE TILEFINCH-LICENSE $out/wengine/THIRD_PARTY_NOTICES.md $out/wengine/fonts/LICENSE-* $out/wengine/third_party/public_suffix/LICENSE* \
+  $out/wengine/third_party/notices/**/* "${font%/ttf/*}/LICENSE" "${extra[@]}"; do
   [[ -f $f ]] || continue
   printf '\n----- %s -----\n' "$(basename "$(dirname "$f")")/$(basename "$f")"
   cat "$f"
  done
-} >build/win/NOTICES.txt
-gzip -nc build/win/NOTICES.txt >build/win/notices.gz
+} >$out/win/NOTICES.txt
+gzip -nc $out/win/NOTICES.txt >$out/win/notices.gz

@@ -1,10 +1,16 @@
 """Bundle only the public Windows launcher, tests and redistributable notices."""
 
 from pathlib import Path
+import argparse
 import hashlib
 import zipfile
 
-archive = Path("build/html2native-windows-x86_64.zip")
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--legacy", action="store_true")
+legacy = parser.parse_args().legacy
+target = "windows-x86-legacy" if legacy else "windows-x86_64"
+out = Path("build/legacy" if legacy else "build")
+archive = out / f"html2native-{target}.zip"
 members = [
     Path(p)
     for p in (
@@ -13,8 +19,7 @@ members = [
         "NOTICE",
         "README.md",
         "TILEFINCH-LICENSE",
-        "build/win/runtime.exe",
-        "build/win/NOTICES.txt",
+        "xp-imports.txt",
     )
 ]
 members += [
@@ -25,8 +30,10 @@ members += [
 ]
 with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for source in members:
-        z.write(source, source.name if source.parent == Path("build/win") else source)
-    z.write("build/desktop.exe", "tests/desktop.exe")
+        z.write(source)
+    z.write(out / "win/runtime.exe", "runtime-x86.exe" if legacy else "runtime.exe")
+    z.write(out / "win/NOTICES.txt", "NOTICES.txt")
+    z.write(out / "desktop.exe", "tests/desktop.exe")
 Path(str(archive) + ".sha256").write_text(
     hashlib.sha256(archive.read_bytes()).hexdigest() + "  " + archive.name + "\n",
     encoding="ascii",

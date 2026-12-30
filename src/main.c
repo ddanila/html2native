@@ -19,7 +19,19 @@
 extern unsigned char _binary_ui_ttf_start[], _binary_ui_ttf_end[];
 static unsigned char rgba[W * H * 4];
 #ifdef _WIN32
+#if _WIN32_WINNT < 0x0600
+static int64_t ms(void) {
+  // Called on the UI thread. Unsigned subtraction handles tick wrap.
+  static DWORD last;
+  static int64_t elapsed;
+  DWORD now = GetTickCount();
+  elapsed += now - last;
+  last = now;
+  return elapsed;
+}
+#else
 static int64_t ms(void) { return GetTickCount64(); }
+#endif
 #include "win_display.h"
 #else
 static int64_t ms(void) {

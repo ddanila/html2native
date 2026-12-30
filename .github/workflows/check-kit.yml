@@ -2,8 +2,13 @@ name: Verify staged Windows kit
 on:
   workflow_dispatch:
     inputs:
+      target:
+        description: Windows kit
+        type: choice
+        options: [windows-x86_64, windows-x86-legacy]
+        default: windows-x86_64
       version:
-        description: Draft release version (x.y.z)
+        description: Draft release version (x.y.z or x.y.z-rc.N)
         required: true
         type: string
       sha256:
@@ -21,6 +26,7 @@ jobs:
       contents: write # Read an unpublished release.
     env:
       PYTHONUTF8: '1'
+      H2N_TARGET: ${{ inputs.target }}
     steps:
       - name: Fetch and authenticate draft
         shell: bash
@@ -29,9 +35,9 @@ jobs:
           VERSION: ${{ inputs.version }}
           SHA: ${{ inputs.sha256 }}
         run: |
-          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
           [[ $SHA =~ ^[a-f0-9]{64}$ ]]
-          zip=html2native-windows-x86_64.zip
+          zip="html2native-$H2N_TARGET.zip"
           gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -p "$zip"
           echo "$SHA  $zip" | sha256sum -c -
           python -m zipfile -e "$zip" .

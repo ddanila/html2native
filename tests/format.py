@@ -13,6 +13,7 @@ with tempfile.TemporaryDirectory(dir="build") as d:
     folder = Path(d)
     for target, template in [
         ("linux-x86_64", "build/native/runtime"),
+        ("windows-x86-legacy", "build/legacy/win/runtime.exe"),
         ("windows-x86_64", "build/win/runtime.exe"),
     ]:
         if not Path(template).exists():
@@ -47,10 +48,19 @@ with tempfile.TemporaryDirectory(dir="build") as d:
             pe = data[:-32]
             nt = struct.unpack_from("<I", pe, 60)[0]
             table = nt + 24 + struct.unpack_from("<H", pe, nt + 20)[0]
+            legacy = target == "windows-x86-legacy"
+            if legacy:
+                old, new = b"GetTickCount", b"MissingXPApi"
+                pos = pe.rindex(old + b"\0")
+                broken = pe[:pos] + new + pe[pos + len(old) :]
+                rejects(broken + hashlib.sha256(broken).digest())
+                for off in (40, 48):
+                    broken = pe[: nt + 24 + off] + b"\x06" + pe[nt + 25 + off :]
+                    rejects(broken + hashlib.sha256(broken).digest())
             for offset, replace in [
-                (nt + 4, b"\x4c\x01"),
+                (nt + 4, b"\x64\x86" if legacy else b"\x4c\x01"),
                 (table + 20, b"\xff" * 4),
-                (nt + 24 + 120, b"\xff" * 4),
+                (nt + 24 + (104 if legacy else 120), b"\xff" * 4),
             ]:
                 broken = pe[:offset] + replace + pe[offset + len(replace) :]
                 rejects(broken + hashlib.sha256(broken).digest())

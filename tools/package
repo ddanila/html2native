@@ -2,7 +2,7 @@
 set -euo pipefail
 out=build/html2native-linux-x86_64
 mkdir -p "$out"
-cp html2native build/native/runtime README.md LICENSE NOTICE TILEFINCH-LICENSE build/NOTICES.txt "$out/"
+cp html2native xp-imports.txt build/native/runtime README.md LICENSE NOTICE TILEFINCH-LICENSE build/NOTICES.txt "$out/"
 cp -r examples tests icons "$out/"
 tar -C build -czf "$out.tar.gz" html2native-linux-x86_64
 (cd build && sha256sum html2native-linux-x86_64.tar.gz >html2native-linux-x86_64.tar.gz.sha256)

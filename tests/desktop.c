@@ -135,7 +135,9 @@ int main(int argc, char **argv) {
   si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
   check(SetHandleInformation(si.hStdError, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT),
         "inherit stderr");
+#if _WIN32_WINNT >= 0x0600
   SetProcessDPIAware();
+#endif
   if (argc > 1) {
     check(CreateProcessW(L"build\\limit.exe", NULL, NULL, NULL, TRUE, 0, NULL,
                          NULL, &si, &proc),
