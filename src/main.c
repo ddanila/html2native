@@ -138,10 +138,8 @@ static int run(int argc, char **argv) {
     }
   }
   fprintf(stderr, "frames=%d error=%s\n", frames, tilefinch_view_error(v));
+#ifndef _WIN32
   if (!headless)
-#ifdef _WIN32
-    (void)0;
-#else
     xcb_disconnect(conn);
 #endif
   tilefinch_view_destroy(v);

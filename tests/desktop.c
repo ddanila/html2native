@@ -82,16 +82,6 @@ static void dialog(int save, const wchar_t *path) {
   if (!current)
     key(VK_RETURN);
   HWND w = find(L"#32770", save ? L"Save new file" : L"Open file");
-  if (!w) {
-    for (HWND h = GetTopWindow(NULL); h; h = GetWindow(h, GW_HWNDNEXT)) {
-      if (!IsWindowVisible(h))
-        continue;
-      char cls[128], title[256];
-      GetClassNameA(h, cls, 128);
-      GetWindowTextA(h, title, 256);
-      fprintf(stderr, "%s %s\n", cls, title);
-    }
-  }
   check(w != NULL, "file dialog");
   Sleep(400);
   if (!path)
@@ -118,6 +108,26 @@ static unsigned long long cpu(void) {
 int main(int argc, char **argv) {
   STARTUPINFOW si = {.cb = sizeof si};
   SetProcessDPIAware();
+  if (argc > 1) {
+    check(CreateProcessW(L"build\\limit.exe", NULL, NULL, NULL, TRUE, 0, NULL,
+                         NULL, &si, &proc),
+          "create file test");
+    app = find(L"Html2Native", L"Limit");
+    check(app != NULL, "file test window");
+    Sleep(1000);
+    key(VK_TAB);
+    dialog(0, !strcmp(argv[1], "cancel") ? NULL : L"build\\large.txt");
+    if (!strcmp(argv[1], "reject")) {
+      HWND error = find(L"#32770", L"File unavailable");
+      check(error != NULL, "oversize warning");
+      PostMessage(error, WM_COMMAND, IDOK, 0);
+      Sleep(300);
+    }
+    PostMessage(app, WM_CLOSE, 0, 0);
+    check(WaitForSingleObject(proc.hProcess, 10000) == WAIT_OBJECT_0,
+          "close file test");
+    return 0;
+  }
   wchar_t exe[] = L"build\\ural.exe";
   check(CreateProcessW(exe, NULL, NULL, NULL, TRUE, 0, NULL, NULL, &si, &proc),
         "create");
@@ -150,9 +160,7 @@ int main(int argc, char **argv) {
   click(92, 505);
   dialog(0, L"build\\тест.umt");
   shot("build/reopened.bmp");
-  scroll(-1);
-  click(92, 505);
-  dialog(0, NULL);
+
   PostMessage(app, WM_CLOSE, 0, 0);
   check(WaitForSingleObject(proc.hProcess, 10000) == WAIT_OBJECT_0, "close");
   DWORD status;

@@ -28,7 +28,7 @@ def run(exe, *args, timeout=260):
 html = root / "app.html"
 app = root / "ural.exe"
 if not app.exists():
-    package(html, app, "--title", "Ural-1")
+    package(html, app, "--title", "Ural-1", "--icon", "ural-1")
 sp.run([*cli, "verify", str(app), "--html", str(html)], check=True)
 assert "Tilefinch Community License" in run(app, "--licenses").stdout.decode(
     "utf8", "replace"
@@ -80,5 +80,20 @@ with tempfile.TemporaryDirectory(dir=root) as folder:
 tape = root / "тест.umt"
 if tape.exists():
     raise RuntimeError(f"Test output exists: {tape}")
-run(root / "desktop.exe", timeout=160)
+desktop = root / "desktop.exe"
+gui = run(desktop, timeout=160)
+assert gui.stderr.count(b"transfer complete") == 3
 assert tape.read_bytes() == b"zone 0011\n133000000000\n160000000000\n"
+
+package("tests/file.html", root / "limit.exe", "--title", "Limit")
+large = root / "large.txt"
+with large.open("xb") as f:
+    f.write(b"x" * 4000001)
+try:
+    run(desktop, "cancel")
+    run(desktop, "reject")
+    with large.open("r+b") as f:
+        f.truncate(4000000)
+    assert b"read 4000000 4000000" in run(desktop, "accept").stderr
+finally:
+    large.unlink()

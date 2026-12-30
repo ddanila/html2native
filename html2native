@@ -137,6 +137,7 @@ def main():
         default="windows-x86_64" if sys.platform == "win32" else "linux-x86_64",
     )
     b.add_argument("--title")
+    b.add_argument("--icon", choices=["ural-1"])
     b.add_argument("--notices", type=Path)
     for action in ["inspect", "verify"]:
         s = sub.add_parser(action)
@@ -166,7 +167,14 @@ def main():
                 parser.error("invalid title, notices or HTML size/contents")
             if args.output.exists():
                 parser.error("output already exists")
-            parts = (runtime.read_bytes(), title, notes, html)
+            template = runtime.read_bytes()
+            if args.icon:
+                old = (ROOT / "icons/app.ico").read_bytes()[22:]
+                new = (ROOT / "icons/ural-1.ico").read_bytes()[22:]
+                if not windows or template.count(old) != 1 or len(new) != len(old):
+                    parser.error("expected a Windows launcher with the default icon")
+                template = template.replace(old, new)
+            parts = (template, title, notes, html)
             data = b"".join(parts) + HEADER.pack(MAGIC, *map(len, parts))
             data += hashlib.sha256(data).digest()
             info = inspect(data)

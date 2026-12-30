@@ -82,7 +82,7 @@ index 68214d6..83b180f 100644
                                      &data_length)) return false;
      if (face_adopt_trusted(face, budget, data, data_length)) return true;
 diff --git a/src/host_storage.c b/src/host_storage.c
-index fd3e06f..a3eace4 100644
+index fd3e06f..240b3f0 100644
 --- a/src/host_storage.c
 +++ b/src/host_storage.c
 @@ -1,3 +1,4 @@
@@ -90,17 +90,18 @@ index fd3e06f..a3eace4 100644
  #ifndef _GNU_SOURCE
  #define _GNU_SOURCE
  #endif
-@@ -110,6 +111,9 @@ FILE *store_open(const char *path, const char *mode)
+@@ -110,6 +111,10 @@ FILE *store_open(const char *path, const char *mode)
  {
      TilefinchHostScope *o = tilefinch_host_scope;
      if (!o->storage_budget) return fopen(path, mode);
 +    /* Custom storage streams require fopencookie, absent in MinGW. */
++#ifdef _WIN32
 +    errno = ENOSYS; return NULL;
-+#ifndef _WIN32
++#else
      uint64_t n, id;
      TilefinchStoreKind kind = info(path, &n, &id);
      if (kind == TILEFINCH_STORE_ERROR || (kind == TILEFINCH_STORE_MISSING && mode[0] == 'r'))
-@@ -142,6 +146,7 @@ FILE *store_open(const char *path, const char *mode)
+@@ -142,6 +147,7 @@ FILE *store_open(const char *path, const char *mode)
          return NULL;
      }
      return f;
@@ -108,7 +109,7 @@ index fd3e06f..a3eace4 100644
  }
  
  int store_stat(const char *path, struct stat *status)
-@@ -162,7 +167,7 @@ int store_stat(const char *path, struct stat *status)
+@@ -162,7 +168,7 @@ int store_stat(const char *path, struct stat *status)
  int store_mkdir(const char *path, int mode)
  {
      TilefinchHostScope *o = tilefinch_host_scope;

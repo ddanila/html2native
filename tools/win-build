@@ -5,6 +5,7 @@ root=$PWD
 mkdir -p build/win
 if [[ ! -d build/wengine/.git ]]; then
   git init -q build/wengine
+  git -C build/wengine config core.autocrlf false
   git -C build/wengine -c core.autocrlf=false fetch --depth 1 https://github.com/stjanovitz/tilefinch.git "$pin"
   git -C build/wengine -c core.autocrlf=false checkout -q --detach FETCH_HEAD
   git -C build/wengine apply ../../patches/desktop.patch
