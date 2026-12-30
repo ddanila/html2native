@@ -8,8 +8,17 @@ static char name[128];
 static const char *html, *notes;
 static uint32_t len, note_len;
 
-// Linux x86-64, little endian. Hash the whole file except its trailing digest.
+// x86-64, little endian. Hash the whole file except its trailing digest.
+#ifdef _WIN32
+#include "win_assets.h"
+#endif
 static int load_bundle(int licenses) {
+#ifdef _WIN32
+  size_t n;
+  unsigned char *p = map_self(&n);
+  if (!p)
+    return 0;
+#else
   int fd = open("/proc/self/exe", O_RDONLY);
   struct stat st;
   if (fd < 0 || fstat(fd, &st) || st.st_size < 56 || st.st_size > 64000000)
@@ -19,6 +28,7 @@ static int load_bundle(int licenses) {
   close(fd);
   if (p == MAP_FAILED)
     return 0;
+#endif
   unsigned char *footer = p + n - 56, digest[32];
   if (memcmp(footer, "H2NAPP01", 8) || !SHA256(p, n - 32, digest) ||
       memcmp(digest, p + n - 32, 32))
@@ -39,8 +49,16 @@ static int load_bundle(int licenses) {
   return 1;
 }
 static int licenses(void) {
+#ifdef _WIN32
+  size_t length;
+  const unsigned char *bytes = resource(102, &length);
+  if (!bytes)
+    return 1;
+  z_stream z = {.next_in = (Bytef *)bytes, .avail_in = length};
+#else
   z_stream z = {.next_in = _binary_notices_gz_start,
                 .avail_in = _binary_notices_gz_end - _binary_notices_gz_start};
+#endif
   if (inflateInit2(&z, 31) != Z_OK)
     return 1;
   int status;

@@ -3,24 +3,34 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
 #include <sys/mman.h>
+#include <poll.h>
+#endif
 #include <tilefinch/embed.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 #define W 1280
 #define H 900
 #include "bundle.h"
-#include <poll.h>
 extern unsigned char _binary_ui_ttf_start[], _binary_ui_ttf_end[];
 static unsigned char rgba[W * H * 4];
-static long ms(void) {
+#ifdef _WIN32
+static int64_t ms(void) { return GetTickCount64(); }
+#include "win_display.h"
+#else
+static int64_t ms(void) {
   struct timespec t;
   clock_gettime(CLOCK_MONOTONIC, &t);
   return 1000 * t.tv_sec + t.tv_nsec / 1000000;
 }
 #include "display.h"
+#endif
 static int run(int argc, char **argv) {
-  long launched = ms();
+  int64_t launched = ms();
   int show = argc == 2 && !strcmp(argv[1], "--licenses");
   int headless = argc == 2 && !strcmp(argv[1], "--headless");
   if (show) {
@@ -39,11 +49,15 @@ static int run(int argc, char **argv) {
     return strcmp(argv[1], "--about") != 0;
   }
   char error[512] = {0}, path[80], title[512] = {0}, old[512] = {0};
+#ifdef _WIN32
+  strcpy(path, "h2n:font");
+#else
   int fd = memfd_create("sans", MFD_CLOEXEC);
   size_t n = _binary_ui_ttf_end - _binary_ui_ttf_start;
   if (fd < 0 || write(fd, _binary_ui_ttf_start, n) != n)
     return 12;
   snprintf(path, sizeof path, "/proc/self/fd/%d", fd);
+#endif
   TilefinchViewConfig c;
   tilefinch_view_config_init(&c);
   // No persistent profile or built-in HTTP. Use a larger desktop content
@@ -61,7 +75,9 @@ static int run(int argc, char **argv) {
     fprintf(stderr, "create: %s\n", error);
     return 2;
   }
+#ifndef _WIN32
   close(fd);
+#endif
   TilefinchViewInfo i;
   tilefinch_view_info(v, &i);
   fprintf(stderr, "limits doc=%zu scripts=%zu per=%zu\n",
@@ -72,13 +88,13 @@ static int run(int argc, char **argv) {
     return 5;
   }
   if (!headless && !display_open()) {
-    fprintf(stderr, "Expected a local 24-bit X11 display.\n");
+    fprintf(stderr, "Could not open desktop display.\n");
     return 8;
   }
-  long start = ms(), last = start, painted = start;
+  int64_t start = ms(), last = start, painted = start;
   int frames = 0;
   while (1) {
-    long now = ms();
+    int64_t now = ms();
     if (!headless) {
       if (!display_events(v))
         break;
@@ -87,7 +103,7 @@ static int run(int argc, char **argv) {
         last = now;
         continue;
       }
-    } else if ((frames && !strncmp(title, "done ", 5)) || now - start > 120000)
+    } else if ((frames && !strncmp(title, "done ", 5)) || now - start > 240000)
       break;
     TilefinchStep step = tilefinch_view_step(v, now - last);
     last = now;
@@ -101,14 +117,14 @@ static int run(int argc, char **argv) {
                                 sizeof rgba, false, &dirty))
         return 6;
       if (!frames)
-        fprintf(stderr, "first frame %ld ms\n", ms() - launched);
+        fprintf(stderr, "first frame %lld ms\n", (long long)(ms() - launched));
       painted = now;
       frames++;
       if (!headless)
         display_frame();
     }
     if (tilefinch_view_title(v, title, sizeof title) && strcmp(title, old)) {
-      fprintf(stderr, "%ld ms: %s\n", now - start, title);
+      fprintf(stderr, "%lld ms: %s\n", (long long)(now - start), title);
       strcpy(old, title);
     }
     if (headless)
@@ -123,10 +139,15 @@ static int run(int argc, char **argv) {
   }
   fprintf(stderr, "frames=%d error=%s\n", frames, tilefinch_view_error(v));
   if (!headless)
+#ifdef _WIN32
+    (void)0;
+#else
     xcb_disconnect(conn);
+#endif
   tilefinch_view_destroy(v);
   return frames ? 0 : 7;
 }
+#ifndef _WIN32
 // musl can report only the currently mapped portion of the main stack.
 // Give WAMR an explicit boundary for its guard pages.
 #include <pthread.h>
@@ -153,3 +174,15 @@ int main(int argc, char **argv) {
     return 1;
   return (int)(intptr_t)result;
 }
+
+#else
+int main(int argc, char **argv) {
+  if (_fileno(stdout) >= 0)
+    _setmode(_fileno(stdout), _O_BINARY);
+  if (_fileno(stderr) >= 0)
+    _setmode(_fileno(stderr), _O_BINARY);
+  if (!OPENSSL_init_crypto(OPENSSL_INIT_NO_LOAD_CONFIG, NULL))
+    return 1;
+  return run(argc, argv);
+}
+#endif

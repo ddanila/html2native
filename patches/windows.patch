@@ -1,0 +1,178 @@
+diff --git a/cmake/wamr/CMakeLists.txt b/cmake/wamr/CMakeLists.txt
+index 57dc4dc..dc9b4a1 100644
+--- a/cmake/wamr/CMakeLists.txt
++++ b/cmake/wamr/CMakeLists.txt
+@@ -1,3 +1,4 @@
++enable_language(ASM)
+ cmake_minimum_required(VERSION 3.16)
+ 
+ if(NOT TILEFINCH_WAMR_SOURCE_DIR)
+@@ -29,6 +30,8 @@ else()
+ endif()
+ 
+ set(WAMR_ROOT_DIR "${TILEFINCH_WAMR_SOURCE_DIR}")
++# MinGW uses explicit interpreter bounds checks instead of MSVC SEH.
++set(WAMR_DISABLE_HW_BOUND_CHECK 1)
+ set(WAMR_BUILD_INTERP 1)
+ set(WAMR_BUILD_FAST_INTERP 1)
+ set(WAMR_BUILD_AOT 0)
+diff --git a/internal/include/tilefinch/resources.h b/internal/include/tilefinch/resources.h
+index 911e066..b3ebbb3 100644
+--- a/internal/include/tilefinch/resources.h
++++ b/internal/include/tilefinch/resources.h
+@@ -767,7 +767,7 @@ typedef struct {
+ } ImagePriorityTarget;
+ 
+ _Static_assert(
+-    sizeof(ImagePriorityTarget) == 2u * sizeof(void *) + sizeof(long) + 16u,
++    sizeof(ImagePriorityTarget) == 2u * sizeof(void *) + sizeof(intptr_t) + 16u,
+     "deferred image targets retain one bounded native weak identity");
+ 
+ typedef enum {
+diff --git a/src/fetch/fetch_internal.h b/src/fetch/fetch_internal.h
+index 68380b1..17da263 100644
+--- a/src/fetch/fetch_internal.h
++++ b/src/fetch/fetch_internal.h
+@@ -128,10 +128,8 @@ _Static_assert(MBEDTLS_X509_BADCERT_BAD_KEY == TILEFINCH_TLS_VERIFY_BAD_KEY,
+ #include <string.h>
+ #include <strings.h>
+ #include <sys/stat.h>
+-#include <sys/socket.h>
+-#include <sys/types.h>
+-#include <arpa/inet.h>
+-#include <netinet/in.h>
++#include <winsock2.h>
++#include <ws2tcpip.h>
+ #include <time.h>
+ 
+ #if defined(__PSP__)
+diff --git a/src/fetch_peer.h b/src/fetch_peer.h
+index 3240867..77944fa 100644
+--- a/src/fetch_peer.h
++++ b/src/fetch_peer.h
+@@ -4,9 +4,8 @@
+ #include <stdbool.h>
+ #include <string.h>
+ #include <sys/types.h>
+-#include <sys/socket.h>
+-#include <arpa/inet.h>
+-#include <netinet/in.h>
++#include <winsock2.h>
++#include <ws2tcpip.h>
+ #include <curl/curl.h>
+ 
+ typedef struct {
+diff --git a/src/font.c b/src/font.c
+index 68214d6..83b180f 100644
+--- a/src/font.c
++++ b/src/font.c
+@@ -259,6 +259,14 @@ static bool face_load(FontFace *face, Budget *budget, const char *path,
+     if (path == NULL || path[0] == '\0') return false;
+     unsigned char *data = NULL;
+     size_t data_length = 0;
++    if (strcmp(path, "h2n:font") == 0) {
++        extern const unsigned char *h2n_font(size_t *size);
++        const unsigned char *font = h2n_font(&data_length);
++        if (!font || !data_length || data_length > remaining) return false;
++        data = budget_malloc(budget, data_length);
++        if (!data) return false;
++        memcpy(data, font, data_length);
++    } else
+     if (!tilefinch_platform_read_asset(budget, path, remaining, &data,
+                                     &data_length)) return false;
+     if (face_adopt_trusted(face, budget, data, data_length)) return true;
+diff --git a/src/host_storage.c b/src/host_storage.c
+index fd3e06f..a3eace4 100644
+--- a/src/host_storage.c
++++ b/src/host_storage.c
+@@ -1,3 +1,4 @@
++#include <direct.h>
+ #ifndef _GNU_SOURCE
+ #define _GNU_SOURCE
+ #endif
+@@ -110,6 +111,9 @@ FILE *store_open(const char *path, const char *mode)
+ {
+     TilefinchHostScope *o = tilefinch_host_scope;
+     if (!o->storage_budget) return fopen(path, mode);
++    /* Custom storage streams require fopencookie, absent in MinGW. */
++    errno = ENOSYS; return NULL;
++#ifndef _WIN32
+     uint64_t n, id;
+     TilefinchStoreKind kind = info(path, &n, &id);
+     if (kind == TILEFINCH_STORE_ERROR || (kind == TILEFINCH_STORE_MISSING && mode[0] == 'r'))
+@@ -142,6 +146,7 @@ FILE *store_open(const char *path, const char *mode)
+         return NULL;
+     }
+     return f;
++#endif
+ }
+ 
+ int store_stat(const char *path, struct stat *status)
+@@ -162,7 +167,7 @@ int store_stat(const char *path, struct stat *status)
+ int store_mkdir(const char *path, int mode)
+ {
+     TilefinchHostScope *o = tilefinch_host_scope;
+-    if (!o->storage_budget) return mkdir(path, mode);
++    if (!o->storage_budget) return _mkdir(path);
+     uint64_t n, id;
+     TilefinchStoreKind kind = info(path, &n, &id);
+     if (kind == TILEFINCH_STORE_MISSING && o->storage.make_directory(o->user, path)) return 0;
+diff --git a/src/platform.c b/src/platform.c
+index 88cb8ab..df8e323 100644
+--- a/src/platform.c
++++ b/src/platform.c
+@@ -349,6 +349,8 @@ TilefinchDateFormat tilefinch_platform_preferred_date_format(void)
+     return TILEFINCH_DATE_FORMAT_YEAR_MONTH_DAY;
+ }
+ 
++#include <windows.h>
++#include <bcrypt.h>
+ bool tilefinch_platform_secure_random(void *data, size_t length)
+ {
+     if (data == NULL && length != 0) return false;
+@@ -356,7 +358,9 @@ bool tilefinch_platform_secure_random(void *data, size_t length)
+         return installed_services.secure_random(installed_services.context,
+                                                 data, length);
+     }
+-#if defined(__APPLE__)
++#if defined(_WIN32)
++    return length <= ULONG_MAX && BCryptGenRandom(NULL, data, (ULONG)length, BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0;
++#elif defined(__APPLE__)
+     arc4random_buf(data, length);
+     return true;
+ #elif defined(__linux__)
+diff --git a/src/storage_space.inc b/src/storage_space.inc
+index 7925ef6..899a956 100644
+--- a/src/storage_space.inc
++++ b/src/storage_space.inc
+@@ -4,14 +4,6 @@
+ #include <stdbool.h>
+ #include <stdint.h>
+ #include <string.h>
+-#include <sys/statvfs.h>
+-
+-_Static_assert(sizeof(((struct statvfs *) 0)->f_bavail) <= sizeof(uint64_t),
+-               "statvfs available-block count must fit uint64_t");
+-_Static_assert(sizeof(((struct statvfs *) 0)->f_frsize) <= sizeof(uint64_t),
+-               "statvfs fragment size must fit uint64_t");
+-_Static_assert(sizeof(((struct statvfs *) 0)->f_bsize) <= sizeof(uint64_t),
+-               "statvfs block size must fit uint64_t");
+ 
+ typedef bool (*TilefinchStorageSpaceQueryFn)(
+     void *opaque, const char *path, uint64_t *blocks_available,
+@@ -22,13 +14,8 @@ static bool tilefinch_storage_system_space_query(
+     uint64_t *fragment_size, uint64_t *block_size)
+ {
+     (void) opaque;
+-    struct statvfs status;
+-    if (path == NULL || blocks_available == NULL || fragment_size == NULL
+-        || block_size == NULL || statvfs(path, &status) != 0) return false;
+-    *blocks_available = (uint64_t) status.f_bavail;
+-    *fragment_size = (uint64_t) status.f_frsize;
+-    *block_size = (uint64_t) status.f_bsize;
+-    return true;
++    (void)path; (void)blocks_available; (void)fragment_size; (void)block_size;
++    return false; /* This appliance has no persistent profile. */
+ }
+ 
+ static bool tilefinch_storage_query_free_space_impl(

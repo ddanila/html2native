@@ -1,0 +1,11 @@
+enable_language(RC)
+configure_file("${PSP_BROWSER_SANS_FONT}" ui.ttf COPYONLY)
+file(WRITE "${CMAKE_BINARY_DIR}/assets.rc" "101 RCDATA \"ui.ttf\"\n102 RCDATA \"notices.gz\"\n")
+get_target_property(engine_deps tilefinch_embed LINK_LIBRARIES)
+add_executable(runtime WIN32 "${H2N_ROOT}/src/main.c" "${CMAKE_BINARY_DIR}/assets.rc")
+target_link_libraries(runtime PRIVATE tilefinch_embed ${engine_deps} ws2_32 crypt32 bcrypt user32 gdi32 comdlg32)
+target_link_options(runtime PRIVATE -s -static -Wl,--gc-sections,--stack,16777216)
+target_compile_definitions(tilefinch_embed PRIVATE CURL_STATICLIB)
+target_sources(tilefinch_embed PRIVATE src/session_persistence.c src/browser_services.c src/browser_policy.c src/tls_session_store.c src/web_app_manifest.c)
+# PE ld emits zero-initialized per-variable sections as raw data.
+target_compile_options(runtime PRIVATE -fno-data-sections)

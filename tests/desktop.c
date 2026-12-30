@@ -1,0 +1,169 @@
+// Exercise a real Win32 window on both Windows CI and Wine.
+#define UNICODE
+#include <windows.h>
+#include <dlgs.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <psapi.h>
+static HWND app;
+static PROCESS_INFORMATION proc;
+static void check(int ok, const char *label) {
+  if (!ok) {
+    fprintf(stderr, "failed %s, error %lu\n", label, GetLastError());
+    if (proc.hProcess)
+      TerminateProcess(proc.hProcess, 1);
+    exit(1);
+  }
+}
+static HWND find(const wchar_t *cls, const wchar_t *title) {
+  for (int i = 0; i < 200; i++) {
+    HWND w = FindWindowW(cls, title);
+    DWORD id = 0;
+    if (w)
+      GetWindowThreadProcessId(w, &id);
+    if (w && id == proc.dwProcessId && IsWindowVisible(w))
+      return w;
+    if (WaitForSingleObject(proc.hProcess, 100) == WAIT_OBJECT_0)
+      break;
+  }
+  return NULL;
+}
+static void shot(const char *file) {
+  RECT r;
+  GetClientRect(app, &r);
+  HDC dc = GetDC(app), mem = CreateCompatibleDC(dc);
+  HBITMAP image = CreateCompatibleBitmap(dc, r.right, r.bottom);
+  HGDIOBJ old = SelectObject(mem, image);
+  BitBlt(mem, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
+  SelectObject(mem, old);
+  BITMAPINFO b = {0};
+  b.bmiHeader = (BITMAPINFOHEADER){
+      sizeof(BITMAPINFOHEADER), r.right, r.bottom, 1, 32, BI_RGB};
+  int size = r.right * r.bottom * 4;
+  BITMAPFILEHEADER h = {0x4d42, sizeof(h) + 40 + size, 0, 0, sizeof(h) + 40};
+  void *data = malloc(size);
+  check(GetDIBits(mem, image, 0, r.bottom, data, &b, DIB_RGB_COLORS) != 0,
+        "pixels");
+  FILE *f = fopen(file, "wb");
+  check(f != NULL, "screenshot");
+  fwrite(&h, sizeof h, 1, f);
+  fwrite(&b, 40, 1, f);
+  fwrite(data, 1, size, f);
+  fclose(f);
+  free(data);
+  DeleteObject(image);
+  DeleteDC(mem);
+  ReleaseDC(app, dc);
+}
+static void key(int k) {
+  PostMessage(app, WM_KEYDOWN, k, 0);
+  PostMessage(app, WM_KEYUP, k, 0);
+  Sleep(400);
+}
+static void click(int x, int y) {
+  RECT r;
+  GetClientRect(app, &r);
+  LPARAM p = MAKELPARAM(x * r.right / 1280, y * r.bottom / 900);
+  PostMessage(app, WM_MOUSEMOVE, 0, p);
+  PostMessage(app, WM_LBUTTONDOWN, MK_LBUTTON, p);
+  PostMessage(app, WM_LBUTTONUP, 0, p);
+  Sleep(900);
+}
+static void scroll(int dir) {
+  for (int i = 0; i < 11; i++) {
+    PostMessage(app, WM_MOUSEWHEEL, MAKEWPARAM(0, dir * 120), 0);
+    Sleep(180);
+  }
+  Sleep(2200);
+}
+static void dialog(int save, const wchar_t *path) {
+  fprintf(stderr, "dialog request %d %d\n", save, !!path);
+  HWND current = FindWindowW(L"#32770", save ? L"Save new file" : L"Open file");
+  if (!current)
+    key(VK_RETURN);
+  HWND w = find(L"#32770", save ? L"Save new file" : L"Open file");
+  if (!w) {
+    for (HWND h = GetTopWindow(NULL); h; h = GetWindow(h, GW_HWNDNEXT)) {
+      if (!IsWindowVisible(h))
+        continue;
+      char cls[128], title[256];
+      GetClassNameA(h, cls, 128);
+      GetWindowTextA(h, title, 256);
+      fprintf(stderr, "%s %s\n", cls, title);
+    }
+  }
+  check(w != NULL, "file dialog");
+  Sleep(400);
+  if (!path)
+    PostMessage(w, WM_COMMAND, IDCANCEL, 0);
+  else {
+    wchar_t full[1024];
+    GetFullPathNameW(path, 1024, full, NULL);
+    HWND input = GetDlgItem(w, cmb13);
+    if (!input)
+      input = GetDlgItem(w, edt1);
+    check(input != NULL, "file name control");
+    SendMessageW(input, WM_SETTEXT, 0, (LPARAM)full);
+    PostMessageW(w, WM_COMMAND, IDOK, 0);
+  }
+  Sleep(4500);
+  check(!IsWindow(w), "dismiss dialog");
+}
+static unsigned long long cpu(void) {
+  FILETIME t, x, k, u;
+  GetProcessTimes(proc.hProcess, &t, &x, &k, &u);
+  return (((unsigned long long)k.dwHighDateTime + u.dwHighDateTime) << 32) +
+         k.dwLowDateTime + u.dwLowDateTime;
+}
+int main(int argc, char **argv) {
+  STARTUPINFOW si = {.cb = sizeof si};
+  SetProcessDPIAware();
+  wchar_t exe[] = L"build\\ural.exe";
+  check(CreateProcessW(exe, NULL, NULL, NULL, TRUE, 0, NULL, NULL, &si, &proc),
+        "create");
+  app = find(L"Html2Native", L"Ural-1");
+  check(app != NULL, "main window");
+  Sleep(2000);
+  shot("build/initial.bmp");
+  unsigned long long c = cpu();
+  Sleep(5000);
+  PROCESS_MEMORY_COUNTERS mem = {0};
+  GetProcessMemoryInfo(proc.hProcess, &mem, sizeof mem);
+  fprintf(stderr, "idle %.2f%% RSS %llu KiB\n", (cpu() - c) / 500000.0,
+          (unsigned long long)mem.WorkingSetSize / 1024);
+  MoveWindow(app, 0, 0, 960, 700, TRUE);
+  Sleep(500);
+  shot("build/resized.bmp");
+  scroll(-1);
+  shot("build/lower.bmp");
+  click(92, 342);
+  dialog(0, L"build\\roundtrip.upt");
+  click(92, 440);
+  scroll(1);
+  click(95, 356);
+  Sleep(16000);
+  shot("build/halt.bmp");
+  scroll(-1);
+  click(192, 440);
+  dialog(1, L"build\\тест.umt");
+  click(272, 440);
+  click(92, 505);
+  dialog(0, L"build\\тест.umt");
+  shot("build/reopened.bmp");
+  scroll(-1);
+  click(92, 505);
+  dialog(0, NULL);
+  PostMessage(app, WM_CLOSE, 0, 0);
+  check(WaitForSingleObject(proc.hProcess, 10000) == WAIT_OBJECT_0, "close");
+  DWORD status;
+  GetExitCodeProcess(proc.hProcess, &status);
+  check(status == 0, "app exit");
+  FILE *f = _wfopen(L"build\\тест.umt", L"rb");
+  check(f != NULL, "saved tape");
+  char tape[100] = {0};
+  fread(tape, 1, 99, f);
+  fclose(f);
+  check(strcmp(tape, "zone 0011\n133000000000\n160000000000\n") == 0,
+        "zone bytes");
+  return 0;
+}
