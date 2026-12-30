@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+sys=$(cd "$(dirname "$0")/../build/sys" && pwd)
+exec gcc --sysroot="$sys" -B"$sys/usr/lib/" -nostdinc -isystem "$sys/usr/include" -isystem "$(gcc -print-file-name=include)" -static -no-pie -ffunction-sections -fdata-sections "$@"

@@ -1,0 +1,150 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 2235593..a4e73af 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -138,7 +138,7 @@ include(cmake/TilefinchCore.cmake)
+ if(TILEFINCH_LIBRARY_ONLY)
+     set(TILEFINCH_BUILD_EMBED_API ON)
+     include(cmake/TilefinchLibrary.cmake)
+-    add_subdirectory(embed)
++    include("${H2N_ROOT}/CMakeLists.txt")
+     return()
+ endif()
+ include(cmake/TilefinchUiResources.cmake)
+diff --git a/cmake/TilefinchLibrary.cmake b/cmake/TilefinchLibrary.cmake
+index 98697ff..090faf8 100644
+--- a/cmake/TilefinchLibrary.cmake
++++ b/cmake/TilefinchLibrary.cmake
+@@ -1,7 +1,7 @@
+ # Compile only the reusable engine sources (opt-in via TILEFINCH_ENGINE_SOURCES),
+ # with the same toolchain and feature dependencies. Do not inherit raw JS
+ # bootstrap sources, lab/validation instrumentation, PSP-only backends, or updater.
+-add_library(tilefinch_embed SHARED embed/view.c ${TILEFINCH_ENGINE_SOURCES}
++add_library(tilefinch_embed STATIC embed/view.c ${TILEFINCH_ENGINE_SOURCES}
+     src/offline_library.c src/offline_download.c src/host_storage.c
+     src/page_captions.c src/webvtt.c)
+ add_library(Tilefinch::Tilefinch ALIAS tilefinch_embed)
+diff --git a/include/tilefinch/transfers.h b/include/tilefinch/transfers.h
+index cb15f54..2d4bd84 100644
+--- a/include/tilefinch/transfers.h
++++ b/include/tilefinch/transfers.h
+@@ -70,7 +70,7 @@ bool tilefinch_view_player_state(TilefinchView *view, uint64_t id, TilefinchPlay
+                                  double seconds, double duration);
+ /* Only for FILE_INPUT. Decline via answer_request(false); on success
+    the view has copied the bytes. Pass a basename, never a local path. */
+-#define TILEFINCH_FILE_LIMIT (256u * 1024u)
++#define TILEFINCH_FILE_LIMIT (4000000u)
+ bool tilefinch_view_answer_file(TilefinchView *view, uint64_t id, const char *name,
+                                 const char *mime, const void *bytes, size_t length);
+ 
+diff --git a/src/bootstrap/local-actions.js b/src/bootstrap/local-actions.js
+index 6e596f1..0777c75 100644
+--- a/src/bootstrap/local-actions.js
++++ b/src/bootstrap/local-actions.js
+@@ -15,7 +15,7 @@
+         let data;
+         const blob = trustedMapGet(blobURLs, url);
+         if (blob) {
+-          if (blobStateOf(blob).length > 1048576) return true;
++          if (blobStateOf(blob).length > 4000000) return true;
+           data = blobBytes(blob);
+         } else if (url.startsWith("data:")) {
+           const split = url.indexOf(",");
+@@ -38,7 +38,7 @@
+         const state = stateFor(node);
+         const blob = trustedMapGet(blobURLs, source) ||
+           (state.blobURL === source && state.blob);
+-        if (!blob || blobStateOf(blob).length > 1048576) return null;
++        if (!blob || blobStateOf(blob).length > 4000000) return null;
+         const accepted = __tilefinchRequestMedia(node.__handle, command, source, time,
+                                     trustedTypedArrayBuffer(blobBytes(blob)));
+         if (!accepted) return accepted;
+diff --git a/src/budget.c b/src/budget.c
+index 17d33cb..c84197b 100644
+--- a/src/budget.c
++++ b/src/budget.c
+@@ -146,7 +146,7 @@ void tilefinch_host_select(TilefinchHostScope *scope)
+ 
+ static AllocationHeader *header_from_payload(const void *ptr);
+ 
+-#if !defined(__PSP__)
++#if !defined(__PSP__) && defined(__GLIBC__)
+ #include <execinfo.h>
+ static void budget_debug_trap(uint64_t sequence)
+ {
+@@ -2356,7 +2356,7 @@ static void bellard_pool_record_reject(const JSMallocState *state,
+     reject->size = size;
+     reject->live = state->malloc_size;
+     reject->limit = state->malloc_limit;
+-#if !defined(__PSP__) && !defined(TILEFINCH_NO_TRACE)
++#if !defined(__PSP__) && !defined(TILEFINCH_NO_TRACE) && defined(__GLIBC__)
+     static int trace_stack = -1;
+     if (trace_stack < 0)
+         trace_stack = getenv("TILEFINCH_TRACE_JS_REJECT_STACK") != NULL;
+@@ -2678,7 +2678,7 @@ static void bellard_pool_note_request(void *opaque, size_t size)
+         if (trap > 0 && size >= (size_t) trap) {
+             trap = -1;
+             fprintf(stderr, "js-alloc-trap size=%zu\n", size);
+-#if !defined(__PSP__)
++#if !defined(__PSP__) && defined(__GLIBC__)
+             void *frames[24];
+             int count = backtrace(frames, 24);
+             backtrace_symbols_fd(frames, count, 2);
+diff --git a/src/host_storage.c b/src/host_storage.c
+index 61cff58..fd3e06f 100644
+--- a/src/host_storage.c
++++ b/src/host_storage.c
+@@ -75,7 +75,7 @@ static fpos_t seek_bytes(void *opaque, fpos_t pos, int origin)
+     return seek_to(opaque, pos, origin);
+ }
+ #else
+-static int seek_bytes(void *opaque, off64_t *pos, int origin)
++static int seek_bytes(void *opaque, off_t *pos, int origin)
+ {
+     int64_t next = seek_to(opaque, *pos, origin);
+     if (next < 0) return -1;
+diff --git a/src/js_runtime/js_runtime_host.c b/src/js_runtime/js_runtime_host.c
+index 1174841..eb7c95b 100644
+--- a/src/js_runtime/js_runtime_host.c
++++ b/src/js_runtime/js_runtime_host.c
+@@ -903,7 +903,7 @@ static ScriptLocalPayload *local_bytes(JSContext *ctx, DomBridge *bridge, JSValu
+     size_t length = 0;
+     uint8_t *bytes = JS_GetArrayBuffer(ctx, &length, buffer);
+     if (!bytes && JS_HasException(ctx)) return NULL;
+-    if (length > 1024u * 1024u) return NULL;
++    if (length > 4000000u) return NULL;
+     ScriptLocalPayload *p = budget_malloc(bridge->budget, sizeof(*p) + length);
+     if (p) {
+         p->length = length;
+diff --git a/src/js_wasm_bridge.c b/src/js_wasm_bridge.c
+index 00db8d3..69723f8 100644
+--- a/src/js_wasm_bridge.c
++++ b/src/js_wasm_bridge.c
+@@ -197,9 +197,9 @@ JSValue js_wasm_detach_buffer(
+ /* The most the interpreter may hold at once: its own structures and linear
+    memory. The PSP's os_mmap allocates through the runtime; host builds route
+    linear memory through the same allocator and hold this per context. */
+-#define TILEFINCH_WASM_RUNTIME_BYTES (4u * 1024u * 1024u)
++#define TILEFINCH_WASM_RUNTIME_BYTES (128u * 1024u * 1024u)
+ #define TILEFINCH_WASM_STACK_BYTES (64u * 1024u)
+-#define TILEFINCH_WASM_MAX_MEMORY_PAGES 16u
++#define TILEFINCH_WASM_MAX_MEMORY_PAGES 512u
+ #define TILEFINCH_WASM_MAX_EXPORTS 64u
+ #define TILEFINCH_WASM_MAX_ARGUMENTS 16u
+ #define TILEFINCH_WASM_MAX_RESULTS 4u
+@@ -2537,6 +2537,7 @@ JSValue js_wasm_instantiate(
+             context, "WebAssembly compile failed",
+             "Content Security Policy blocks WebAssembly instantiation");
+     }
++    JS_RunGC(JS_GetRuntime(context));
+     Budget *previous_runtime_budget = NULL;
+     if (!wasm_runtime_enter(bridge->budget, &previous_runtime_budget)) {
+         JS_FreeValue(context, source_owner);
+@@ -2771,6 +2772,7 @@ JSValue js_wasm_instantiate(
+             value = wasm_global_export(
+                 context, instance, instance_object, exported.name);
+         } else if (exported.kind == WASM_IMPORT_EXPORT_KIND_TABLE) {
++            if (strcmp(exported.name, "__indirect_function_table") == 0) continue;
+             value = wasm_throw_link(
+                 context,
+                 "native WebAssembly table exports are unsupported by Tilefinch",

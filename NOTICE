@@ -1,0 +1,8 @@
+html2native 0.1.0
+Independent launcher, CLI and tests under MIT. Modified Tilefinch based on
+d8ec5f146ce80e2a49d516ddabd8103afe862de4 (2026-12-30 desktop changes).
+Engine and changes to it under Tilefinch Community License 1.0, Part A.
+The patch builds a static library, adapts storage and debugging for musl,
+raises WASM and local file limits, collects unused JS cycles and skips
+exposing the Emscripten indirect table to JS. No upstream endorsement.
+Upstream notices include optional components absent from the appliance.

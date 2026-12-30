@@ -1,0 +1,50 @@
+#!/bin/bash
+set -eu
+mkdir -p build
+work=$(mktemp -d build/window.XXXXXX)
+echo "$work"
+./build/ural 2>"$work/log" &
+tracer=$!
+trap 'kill "$tracer" 2>/dev/null || true' EXIT
+id=$(timeout 10 xdotool search --sync --name '^Ural-1$' | head -1)
+xdotool windowfocus "$id"
+pid=$tracer
+shot(){ sleep 1; import -window "$id" -resize 640 "$work/$1.png"; }
+click(){ xdotool mousemove --window "$id" "$1" "$2" click 1; sleep .6; }
+scroll(){ xdotool mousemove --window "$id" 450 460 click --repeat 10 --delay 180 "$1"; sleep 2; }
+path(){ xdotool type --delay 15 "$1"; xdotool key Return; sleep 5; }
+sleep 3; shot initial
+ticks(){ awk '{print $14+$15}' "/proc/$pid/stat"; }
+a=$(ticks); sleep 5; echo "idle $(( $(ticks) - a )) ticks in 5s"; grep VmRSS /proc/$pid/status
+
+scroll 5
+click 92 342; if ! grep -q "dialog open" "$work/log"; then xdotool key Return; fi
+shot clicked
+for i in {1..20}; do grep -q "dialog open" "$work/log" && break; sleep .2; done
+grep -q "dialog open" "$work/log"
+shot prompt
+path build/roundtrip.upt
+click 92 440
+shot loaded
+scroll 4
+shot ready
+click 95 356
+sleep 16
+shot halt
+scroll 5
+shot ran
+click 192 440
+if ! grep -q "dialog save" "$work/log"; then xdotool key Return; fi
+shot save
+path "$work/test.umt"
+click 272 440
+click 92 505; if ! grep -q "dialog open" <(tail -1 "$work/log"); then xdotool key Return; fi
+path "$work/test.umt"
+shot reopened
+xdotool windowsize "$id" 960 675; sleep .5; xdotool windowsize "$id" 1280 900
+xdotool key Escape ctrl+q
+wait "$tracer"
+cat "$work/log"
+printf 'zone 0011\n133000000000\n160000000000\n' | cmp - "$work/test.umt"
+timeout 4 strace -f -o "$work/trace" -e trace=%file,connect ./build/ural || test $? = 124
+if grep -E '\.so([.0-9]*")|sa_family=AF_INET|openssl.cnf|/usr/share/fonts' "$work/trace"; then exit 1; fi

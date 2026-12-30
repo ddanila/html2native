@@ -1,0 +1,16 @@
+#!/bin/bash
+set -euo pipefail
+tmp=$(mktemp -d build/smoke.XXXXXX)
+app="$tmp/counter"
+./html2native build examples/hello.html -o "$app" --title Counter --notices LICENSE
+./html2native inspect "$app"
+./html2native verify "$app" --html examples/hello.html
+timeout 8 "$app" --headless 2>"$tmp/result"
+grep 'done counter' "$tmp/result"
+"$app" --licenses >"$tmp/notices"
+for phrase in 'Tilefinch Community License' 'Bitstream Vera Fonts Copyright' 'Rich Felker' 'Danila Sukharev'; do
+  grep -q "$phrase" "$tmp/notices"
+done
+if ./html2native verify "$app" --html LICENSE; then exit 1; fi
+printf X >>"$app"
+if ./html2native verify "$app" || "$app" --headless; then exit 1; fi

@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+export LC_ALL=C
+shopt -s globstar
+font=$(sed -n 's/^PSP_BROWSER_SANS_FONT:[^=]*=//p' build/native/CMakeCache.txt)
+{
+ for f in NOTICE LICENSE TILEFINCH-LICENSE build/engine/THIRD_PARTY_NOTICES.md build/engine/fonts/LICENSE-* build/engine/third_party/public_suffix/LICENSE* \
+  build/engine/third_party/notices/**/* "${font%/ttf/*}/LICENSE" \
+  build/musl-*/COPYRIGHT build/libX*/COPYING build/libxcb-*/COPYING build/pkgs/LICENSE.txt; do
+  [[ -f $f ]] || continue
+  printf '\n----- %s -----\n' "$(basename "$(dirname "$f")")/$(basename "$f")"
+  cat "$f"
+ done
+ head -23 build/sys/usr/include/zlib.h
+} >build/NOTICES.txt
+test -s "${font%/ttf/*}/LICENSE"
+gzip -nc build/NOTICES.txt >build/native/notices.gz

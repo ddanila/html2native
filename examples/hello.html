@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="UTF-8">
+<title>Counter</title>
+<style>body { background:#173341; color:#f5edcf; font:32px sans-serif; margin:60px }button{font-size:24px;padding:12px}</style>
+<h1>Offline counter</h1>
+<button id="add">Add one</button>
+<p id="count">0</p>
+<script>
+let total = 0;
+document.getElementById("add").onclick = () => {
+  document.getElementById("count").textContent = String(++total);
+};
+document.title = "done counter";
+</script>

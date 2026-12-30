@@ -1,0 +1,57 @@
+name: Static Linux launcher
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version (x.y.z)
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build xvfb xauth xdotool imagemagick strace
+          tools/prepare
+          JOBS=4 tools/build
+          tests/smoke
+      - name: Test pinned Ural-1 release
+        run: |
+          curl -fLsS https://github.com/ddanila/dac/releases/download/ural-1-v1.0.0/ural-1.html -o build/app.html
+          curl -fLsS https://raw.githubusercontent.com/ddanila/dac/696ce66d7af8bd1298fa2a00e48adce9bf49540f/public/ural-1/roundtrip.upt -o build/roundtrip.upt
+          echo '6c6cda25628d189cd4e0504d0dc66f3313264ebb6b1bfe05d85095482f312ec5  build/app.html' | sha256sum -c -
+          echo '1caabc34500504c05aea76917de58fdd669ec34fa187068de47d69d306813f77  build/roundtrip.upt' | sha256sum -c -
+          ./html2native build build/app.html -o build/ural --title Ural-1
+          python3 tests/verify.py
+          timeout 180 xvfb-run -a -s '-screen 0 1400x960x24' bash tests/window
+          tools/package
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: build/html2native-linux-x86_64.tar.gz*
+  publish:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'ddanila/html2native'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release create "v$VERSION" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --notes "Static Linux x86-64 launcher. Modified Tilefinch under the Tilefinch Community License. See the included notices." html2native-linux-x86_64.tar.gz*

@@ -1,0 +1,10 @@
+#!/bin/bash
+set -euo pipefail
+root=$PWD
+sys=$root/build/sys
+mkdir -p build/native
+cd build/engine
+cmake --preset library-appliance -B ../native -G Ninja -DH2N_ROOT="$root" -DTILEFINCH_LIBRARY_WASM=ON -DTILEFINCH_LOCAL_PAYLOADS=ON -DPSP_BROWSER_USE_COMPILER_CACHE=OFF -DTILEFINCH_LIBRARY_BRIDGE=OFF -DCMAKE_C_COMPILER="$root/tools/musl-cc" -DCMAKE_FIND_ROOT_PATH="$sys" -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY -DOPENSSL_USE_STATIC_LIBS=TRUE -DOPENSSL_ROOT_DIR="$sys/usr" -DZLIB_USE_STATIC_LIBS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "$@"
+(cd "$root" && tools/notices)
+cmake --build ../native --target regenerate_tilefinch_bootstrap -j "${JOBS:-10}"
+cmake --build ../native --target runtime -j "${JOBS:-10}"

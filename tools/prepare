@@ -1,0 +1,31 @@
+#!/bin/bash
+# Run from the checkout root. Keep the engine checkout disposable.
+set -euo pipefail
+pin=d8ec5f146ce80e2a49d516ddabd8103afe862de4
+mkdir -p build/{pkgs,sys}
+if [[ ! -d build/engine/.git ]]; then
+  git init -q build/engine
+  git -C build/engine fetch --depth 1 https://github.com/stjanovitz/tilefinch.git "$pin"
+  git -C build/engine checkout -q --detach FETCH_HEAD
+fi
+test "$(git -C build/engine rev-parse HEAD)" = "$pin"
+if ! git -C build/engine apply --reverse --check ../../patches/desktop.patch 2>/dev/null; then
+  git -C build/engine apply ../../patches/desktop.patch
+fi
+cmp TILEFINCH-LICENSE build/engine/LICENSE
+cd build/pkgs
+while read -r hash file; do
+  case $file in
+    *.apk) url=https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/$file ;;
+    libxcb*) url=https://xorg.freedesktop.org/archive/individual/lib/$file ;;
+    libX*) url=https://www.x.org/releases/individual/lib/$file ;;
+    musl*) url=https://musl.libc.org/releases/$file ;;
+    LICENSE.txt) url=https://raw.githubusercontent.com/openssl/openssl/openssl-3.5.10/LICENSE.txt ;;
+  esac
+  [[ -f $file ]] || curl -fLsS --retry 3 "$url" -o "$file"
+  echo "$hash  $file"|sha256sum -c -
+  case $file in
+    *.apk) tar -xizf "$file" -C ../sys --wildcards 'usr/*' ;;
+    *.tar.*) tar xf "$file" -C .. ;;
+  esac
+done < <(cat ../../tools/{alpine,licenses}.lock)
