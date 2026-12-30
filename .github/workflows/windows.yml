@@ -21,7 +21,7 @@ jobs:
           msystem: UCRT64
           update: true
           install: >-
-            git patch gzip make
+            git patch gzip make diffutils coreutils findutils sed grep
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-cmake
@@ -39,12 +39,15 @@ jobs:
           curl -fLsS https://raw.githubusercontent.com/ddanila/dac/696ce66d7af8bd1298fa2a00e48adce9bf49540f/public/ural-1/roundtrip.upt -o build/roundtrip.upt
           echo '6c6cda25628d189cd4e0504d0dc66f3313264ebb6b1bfe05d85095482f312ec5  build/app.html' | sha256sum -c -
           echo '1caabc34500504c05aea76917de58fdd669ec34fa187068de47d69d306813f77  build/roundtrip.upt' | sha256sum -c -
+          python tests/format.py
           python tests/windows.py
+          python tools/win-package.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: windows
           path: |
+            build/html2native-windows-x86_64.zip*
             build/win/runtime.exe
             build/win/NOTICES.txt
             build/desktop.exe
