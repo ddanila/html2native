@@ -46,6 +46,27 @@ static Viewport framebuffer(int width, int height) {
   return v;
 }
 
+// Limit the scanlines submitted to GDI without changing the sampling
+// grid. Only split at integral boundaries on both sides of the stretch.
+static void paint_rows(int rows, int display, int *first, int *end) {
+  int a = rows, b = display;
+  while (b) {
+    int r = a % b;
+    a = b;
+    b = r;
+  }
+  int unit = display / a;
+  int start = *first / unit;
+  int stop = (*end + unit - 1) / unit;
+  // Include adjacent samples for the HALFTONE filter.
+  if (rows != display && start > 0)
+    --start;
+  if (rows != display && stop < a)
+    ++stop;
+  *first = start * (rows / a);
+  *end = stop * (rows / a);
+}
+
 static int unscale(int p, int span, int extent) {
   if (p < 0)
     return -1;

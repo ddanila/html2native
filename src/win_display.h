@@ -128,8 +128,26 @@ static LRESULT CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     SetStretchBltMode(dc, HALFTONE);
     SetBrushOrgEx(dc, 0, 0, NULL);
-    StretchDIBits(dc, box.x, box.y, box.width, box.height, 0, 0, shown_width, shown_height, pixels,
+#ifdef _WIN64
+    int first = 0, end = shown_height;
+    RECT content = {box.x, box.y, box.x + box.width, box.y + box.height};
+    RECT update;
+    if (IntersectRect(&update, &ps.rcPaint, &content)) {
+      first = update.top - box.y;
+      end = update.bottom - box.y;
+      paint_rows(shown_height, box.height, &first, &end);
+    }
+    // A top-down sub-bitmap avoids a full frame conversion for a small update.
+    b.header.biHeight = first - end;
+    int pitch = (shown_width + 1) & ~1;
+    StretchDIBits(dc, box.x, box.y + MulDiv(first, box.height, shown_height),
+                  box.width, MulDiv(end - first, box.height, shown_height),
+                  0, 0, shown_width, end - first, pixels + first * pitch,
                   (BITMAPINFO *)&b, DIB_RGB_COLORS, SRCCOPY);
+#else
+    StretchDIBits(dc, box.x, box.y, box.width, box.height, 0, 0, W, shown_height, pixels,
+                  (BITMAPINFO *)&b, DIB_RGB_COLORS, SRCCOPY);
+#endif
     EndPaint(w, &ps);
     return 0;
   }
@@ -150,7 +168,11 @@ static LRESULT CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
   case WM_MOUSEWHEEL:
     wheel += GET_WHEEL_DELTA_WPARAM(wp);
     if (abs(wheel) >= WHEEL_DELTA) {
+#ifdef _WIN64
       tilefinch_view_scroll(page, MulDiv(-120 * (wheel / WHEEL_DELTA), render_width, W));
+#else
+      tilefinch_view_scroll(page, -120 * (wheel / WHEEL_DELTA));
+#endif
       wheel %= WHEEL_DELTA;
     }
     return 0;
@@ -238,8 +260,15 @@ static void present(const TilefinchFrame *frame) {
     return;
   RECT client;
   GetClientRect(window, &client);
-  RECT region = {dirty.x, dirty.y, dirty.x + dirty.width, dirty.y + dirty.height};
-  if (retained && shown_width == client.right && shown_height == client.bottom) {
+  if (retained && client.right && client.bottom) {
+    Viewport box = fit(client.right, client.bottom, shown_width, shown_height);
+    // Expand by two samples on each side so filtered edges are repainted.
+    RECT region = {
+        box.x + MulDiv(dirty.x - 2, box.width, shown_width),
+        box.y + MulDiv(dirty.y - 2, box.height, shown_height),
+        box.x + MulDiv(dirty.x + dirty.width + 2, box.width, shown_width),
+        box.y + MulDiv(dirty.y + dirty.height + 2, box.height, shown_height)};
+
     InvalidateRect(window, &region, FALSE);
     UpdateWindow(window);
     return;

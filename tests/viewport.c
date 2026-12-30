@@ -15,6 +15,17 @@ int main(void) {
   assert(framebuffer(2560,1440).height == 1080);
   assert(framebuffer(1001,620).width == 1001);
   assert(!framebuffer(0,0).width);
+  for (int output = 1; output <= 2160; ++output) {
+    for (int row = 0; row < output; row += 11) {
+      int start = row, end = row + 1;
+      paint_rows(1080, output, &start, &end);
+      assert(start >= 0 && end <= 1080 && start < end);
+      assert(start * output <= row * 1080 && end * output >= (row + 1) * 1080);
+      assert(start * output % 1080 == 0 && end * output % 1080 == 0);
+      if (output == 1080)
+        assert(start == row && end == row + 1);
+    }
+  }
   for (int w = 1; w <= 3840; w += 13) {
     for (int h = 1; h <= 2160; h += 11) {
       Viewport fb = framebuffer(w,h);

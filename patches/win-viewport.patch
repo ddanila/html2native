@@ -25,7 +25,7 @@ index 6e8c200..4c82461 100644
                          && viewbox_width > 300.0f) {
 -                        float across = floorf(fminf(viewbox_width, 1200.0f));
 +                        extern int h2n_raster_width;
-+                        float across = (float) h2n_raster_width;
++                        float across = floorf(fminf(viewbox_width, (float) h2n_raster_width));
                          float down = across * viewbox_height / viewbox_width;
                          if (isfinite(down) && down >= 1.0f && down <= 800.0f) {
                              numeric_width = across;
