@@ -177,3 +177,27 @@ index 7925ef6..899a956 100644
  }
  
  static bool tilefinch_storage_query_free_space_impl(
+diff --git a/tools/bootstrap_bytecode_generator.c b/tools/bootstrap_bytecode_generator.c
+index 6d9b391..af878f4 100644
+--- a/tools/bootstrap_bytecode_generator.c
++++ b/tools/bootstrap_bytecode_generator.c
+@@ -10,6 +10,7 @@
+ 
+ #if defined(_WIN32)
+ #include <process.h>
++#include <windows.h>
+ #define tilefinch_process_id _getpid
+ #else
+ #include <unistd.h>
+@@ -2117,7 +2118,11 @@ static int generate_file(const char *path, int (*emit)(FILE *))
+     FILE *output = fopen(temporary_path, "wb");
+     int ok = output != NULL && emit(output);
+     if (output != NULL && fclose(output) != 0) ok = 0;
++#ifdef _WIN32
++    if (ok && !MoveFileExA(temporary_path, path, MOVEFILE_REPLACE_EXISTING)) ok = 0;
++#else
+     if (ok && rename(temporary_path, path) != 0) ok = 0;
++#endif
+     if (!ok) {
+         fprintf(stderr, "could not generate %s\n", path);
+         remove(temporary_path);
