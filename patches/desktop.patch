@@ -103,6 +103,19 @@ index 61cff58..fd3e06f 100644
  {
      int64_t next = seek_to(opaque, *pos, origin);
      if (next < 0) return -1;
+diff --git a/src/js_runtime/js_runtime_dispatch.c b/src/js_runtime/js_runtime_dispatch.c
+index faa8015..f6e1fd5 100644
+--- a/src/js_runtime/js_runtime_dispatch.c
++++ b/src/js_runtime/js_runtime_dispatch.c
+@@ -229,7 +229,7 @@ bool script_runtime_selected_file(ScriptRuntime *runtime, long handle, const cha
+                                   const char *mime, const void *data, size_t length,
+                                   ScriptResult *result)
+ {
+-    if (!runtime || !handle || !name || !mime || !data || length > 256u * 1024u) return false;
++    if (!runtime || !handle || !name || !mime || !data || length > 4000000u) return false;
+     runtime_begin_cancelable_dispatch(runtime, result);
+     js_rt_runtime_arm_watchdog(runtime);
+     JSValue arguments[] = {
 diff --git a/src/js_runtime/js_runtime_host.c b/src/js_runtime/js_runtime_host.c
 index 1174841..eb7c95b 100644
 --- a/src/js_runtime/js_runtime_host.c

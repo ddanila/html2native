@@ -1,0 +1,9 @@
+<!doctype html><title>File test</title>
+<input id="file" type="file">
+<script>
+document.getElementById("file").onchange = async function () {
+  const item = this.files[0];
+  const text = await item.text();
+  document.title = "read " + item.size + " " + text.length;
+};
+</script>

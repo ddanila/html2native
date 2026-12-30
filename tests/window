@@ -48,3 +48,25 @@ cat "$work/log"
 printf 'zone 0011\n133000000000\n160000000000\n' | cmp - "$work/test.umt"
 timeout 4 strace -f -o "$work/trace" -e trace=%file,connect ./build/ural || test $? = 124
 if grep -E '\.so([.0-9]*")|sa_family=AF_INET|openssl.cnf|/usr/share/fonts' "$work/trace"; then exit 1; fi
+grep -q 'dialog save' "$work/log"
+test "$(grep -c 'dialog open' "$work/log")" = 2
+test "$(grep -c 'dialog closed' "$work/log")" = 3
+./html2native build tests/file.html -o "$work/file" --title FileLimit
+"$work/file" 2>"$work/limit" &
+tracer=$!
+id=$(timeout 10 xdotool search --sync --name '^FileLimit$' | head -1)
+xdotool windowfocus "$id"
+sleep 1
+xdotool key Tab Return
+sleep 1
+truncate -s 4000001 "$work/large"
+path "$work/large"
+grep -q 'dialog open' "$work/limit"
+if grep -q 'dialog closed' "$work/limit"; then exit 1; fi
+python3 -c 'import sys;open(sys.argv[1],"wb").write(b"x"*4000000)' "$work/large"
+xdotool key Return
+sleep 3
+xdotool key Escape ctrl+q
+wait "$tracer"
+cat "$work/limit"
+grep -q 'read 4000000 4000000' "$work/limit"
