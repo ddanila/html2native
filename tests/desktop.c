@@ -76,6 +76,15 @@ static void scroll(int dir) {
   }
   Sleep(2200);
 }
+static BOOL CALLBACK find_edit(HWND child, LPARAM result) {
+  wchar_t cls[64];
+  if (GetClassNameW(child, cls, 64) && !lstrcmpiW(cls, L"Edit") &&
+      IsWindowVisible(child) && IsWindowEnabled(child)) {
+    *(HWND *)result = child;
+    return FALSE;
+  }
+  return TRUE;
+}
 static void dialog(int save, const wchar_t *path) {
   fprintf(stderr, "dialog request %d %d\n", save, !!path);
   HWND current = FindWindowW(L"#32770", save ? L"Save new file" : L"Open file");
@@ -92,6 +101,19 @@ static void dialog(int save, const wchar_t *path) {
     HWND input = GetDlgItem(w, cmb13);
     if (!input)
       input = GetDlgItem(w, edt1);
+    // Vista-style dialogs nest the filename edit under DirectUI.
+    for (int i = 0; !input && i < 30; i++) {
+      GUITHREADINFO gui = {.cbSize = sizeof gui};
+      wchar_t cls[64];
+      if (GetGUIThreadInfo(GetWindowThreadProcessId(w, NULL), &gui) &&
+          IsChild(w, gui.hwndFocus) &&
+          GetClassNameW(gui.hwndFocus, cls, 64) && !lstrcmpiW(cls, L"Edit"))
+        input = gui.hwndFocus;
+      else
+        EnumChildWindows(w, find_edit, (LPARAM)&input);
+      if (!input)
+        Sleep(100);
+    }
     check(input != NULL, "file name control");
     SendMessageW(input, WM_SETTEXT, 0, (LPARAM)full);
     PostMessageW(w, WM_COMMAND, IDOK, 0);
@@ -107,6 +129,12 @@ static unsigned long long cpu(void) {
 }
 int main(int argc, char **argv) {
   STARTUPINFOW si = {.cb = sizeof si};
+  si.dwFlags = STARTF_USESTDHANDLES;
+  si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+  si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+  si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+  check(SetHandleInformation(si.hStdError, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT),
+        "inherit stderr");
   SetProcessDPIAware();
   if (argc > 1) {
     check(CreateProcessW(L"build\\limit.exe", NULL, NULL, NULL, TRUE, 0, NULL,
