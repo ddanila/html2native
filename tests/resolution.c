@@ -18,9 +18,22 @@ static void size_client(int w, int h) {
   // on screen for BitBlt even when the left side must be offscreen.
   int x = GetSystemMetrics(SM_CXSCREEN) - w - 24;
   int y = GetSystemMetrics(SM_CYSCREEN) - 440 * w / W - 50;
-  MoveWindow(app, x < 0 ? x : 0, y < 0 ? y : 0, w + a.right - a.left - b.right,
-             h + a.bottom - a.top - b.bottom, TRUE);
+  // DefWindowProc clamps resizable top-level windows to the virtual
+  // desktop in WM_WINDOWPOSCHANGING. The test owns this window and
+  // requests a specific physical extent, independent of track limits.
+  check(SetWindowPos(app, NULL, x < 0 ? x : 0, y < 0 ? y : 0,
+                     w + a.right - a.left - b.right, h + a.bottom - a.top - b.bottom,
+                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING), "size");
   GetClientRect(app, &b);
+  if (b.right != w || b.bottom != h) {
+    // Drop the sizing frame on hosts that still impose tracking limits.
+    SetWindowLongPtrW(app, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+    check(SetWindowPos(app, NULL, x < 0 ? x : 0, y < 0 ? y : 0, w, h,
+                       SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING |
+                       SWP_FRAMECHANGED), "borderless size");
+    GetClientRect(app, &b);
+  }
+  fprintf(stderr,"client %ldx%ld\n", b.right, b.bottom);
   check(b.right == w && b.bottom == h, "client extent");
 }
 
@@ -42,6 +55,9 @@ int main(int argc, char **argv) {
   fprintf(stderr,"visible %.1f desktop %dx%d\n",clock_ms()-start,GetSystemMetrics(0),GetSystemMetrics(1));
   size_client(w,h);
   Sleep(1300);
+  RECT pos;
+  GetWindowRect(app, &pos);
+  fprintf(stderr,"position %ld %ld %ld %ld\n",pos.left,pos.top,pos.right,pos.bottom);
   shot("top.bmp");
   unsigned long long c = cpu();
   start = clock_ms();

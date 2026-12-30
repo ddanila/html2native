@@ -49,7 +49,7 @@ def summary(width, variant):
         max(samples(r"first frame (\d+)")), median(samples(r"idle ([\d.]+)")),
         median(samples(r"active ([\d.]+)")), median(samples(r"updates ([\d.]+)")),
         max(samples(r"peak (\d+)")) / 1024,
-        median(samples(r"resize (\d+)")[1:]) if variant == "native" else "-",
+        median([float(v) for log in logs for v in re.findall(r"resize (\d+) ms", log.split("visible")[-1])]) if variant == "native" else "-",
     ]
 
 
