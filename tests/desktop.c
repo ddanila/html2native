@@ -5,6 +5,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <psapi.h>
+#define W 1280
+#define H 900
+#include "../src/viewport.h"
 static HWND app;
 static PROCESS_INFORMATION proc;
 static void check(int ok, const char *label) {
@@ -60,14 +63,63 @@ static void key(int k) {
   PostMessage(app, WM_KEYUP, k, 0);
   Sleep(400);
 }
-static void click(int x, int y) {
+static void post_click(int x, int y) {
   RECT r;
   GetClientRect(app, &r);
-  LPARAM p = MAKELPARAM(x * r.right / 1280, y * r.bottom / 900);
+  int h = page_height(r.right, r.bottom);
+  Viewport b = viewport(r.right, r.bottom, h);
+  LPARAM p = MAKELPARAM(b.x + x * b.width / W, b.y + y * b.height / h);
   PostMessage(app, WM_MOUSEMOVE, 0, p);
   PostMessage(app, WM_LBUTTONDOWN, MK_LBUTTON, p);
   PostMessage(app, WM_LBUTTONUP, 0, p);
+}
+static void click(int x, int y) {
+  post_click(x, y);
   Sleep(900);
+}
+// Sample the counter, away from the button and focus ring. A successful
+// PostMessage alone says nothing about when the user saw the new state.
+static DWORD counter(void) {
+  RECT r;
+  GetClientRect(app, &r);
+  int h = page_height(r.right, r.bottom);
+  Viewport b = viewport(r.right, r.bottom, h);
+  HDC dc = GetDC(app), mem = CreateCompatibleDC(dc);
+  BITMAPINFO info = {.bmiHeader = {sizeof(BITMAPINFOHEADER), 160, -30, 1, 32, BI_RGB}};
+  DWORD *pixels = NULL;
+  HBITMAP image = CreateDIBSection(dc, &info, DIB_RGB_COLORS, (void **)&pixels, NULL, 0);
+  check(image != NULL, "counter bitmap");
+  HGDIOBJ old = SelectObject(mem, image);
+  check(BitBlt(mem, 0, 0, 160, 30, dc, b.x + 1020 * b.width / W,
+               b.y + 380 * b.height / h, SRCCOPY), "counter capture");
+  GdiFlush();
+  DWORD hash = 0;
+  for (int i = 0; i < 160 * 30; ++i)
+    hash = hash * 31 + (pixels[i] & 0xffffff);
+  SelectObject(mem, old);
+  DeleteObject(image);
+  DeleteDC(mem);
+  ReleaseDC(app, dc);
+  return hash;
+}
+static void response(void) {
+  MoveWindow(app, 0, 0, 960, 550, TRUE);
+  Sleep(2000);
+  shot("build/wide.bmp");
+  for (int i = 0; i < 5; ++i) {
+    DWORD before = counter(), start = GetTickCount();
+    post_click(340, 400);
+    while (counter() == before) {
+      check(GetTickCount() - start < 3000, "Step tact update");
+      Sleep(8);
+    }
+    fprintf(stderr, "Step tact visible in %lu ms\n", GetTickCount() - start);
+    Sleep(200);
+  }
+  MoveWindow(app, 0, 0, 760, 700, TRUE);
+  Sleep(800);
+  shot("build/tall.bmp");
+  click(424, 400); // reset
 }
 static void scroll(int dir) {
   for (int i = 0; i < 11; i++) {
@@ -171,6 +223,9 @@ int main(int argc, char **argv) {
   GetProcessMemoryInfo(proc.hProcess, &mem, sizeof mem);
   fprintf(stderr, "idle %.2f%% RSS %llu KiB\n", (cpu() - c) / 500000.0,
           (unsigned long long)mem.WorkingSetSize / 1024);
+#ifdef _WIN64
+  response();
+#endif
   MoveWindow(app, 0, 0, 960, 700, TRUE);
   Sleep(500);
   shot("build/resized.bmp");

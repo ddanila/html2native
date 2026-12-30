@@ -33,6 +33,7 @@ with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.write(source)
     z.write(out / "win/runtime.exe", "runtime-x86.exe" if legacy else "runtime.exe")
     z.write(out / "win/NOTICES.txt", "NOTICES.txt")
+    z.write("src/viewport.h")
     z.write(out / "desktop.exe", "tests/desktop.exe")
 Path(str(archive) + ".sha256").write_text(
     hashlib.sha256(archive.read_bytes()).hexdigest() + "  " + archive.name + "\n",

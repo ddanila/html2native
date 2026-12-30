@@ -17,7 +17,9 @@
 #define H 900
 #include "bundle.h"
 extern unsigned char _binary_ui_ttf_start[], _binary_ui_ttf_end[];
+#ifndef _WIN32
 static unsigned char rgba[W * H * 4];
+#endif
 #ifdef _WIN32
 #if _WIN32_WINNT < 0x0600
 static int64_t ms(void) {
@@ -103,7 +105,7 @@ static int run(int argc, char **argv) {
     fprintf(stderr, "Could not open desktop display.\n");
     return 8;
   }
-  int64_t start = ms(), last = start, painted = start;
+  int64_t start = ms(), last = start;
   int frames = 0;
   while (1) {
     int64_t now = ms();
@@ -124,29 +126,38 @@ static int run(int argc, char **argv) {
       break;
     }
     if (step.paint == TILEFINCH_PAINT_READY) {
+#ifdef _WIN32
+      if (!headless)
+        present(&step.frame);
+#else
       TilefinchRect dirty;
       if (!tilefinch_frame_copy(&step.frame, TILEFINCH_RGBA8888, rgba, W * 4,
                                 sizeof rgba, false, &dirty))
         return 6;
-      if (!frames)
-        fprintf(stderr, "first frame %lld ms\n", (long long)(ms() - launched));
-      painted = now;
-      frames++;
       if (!headless)
         display_frame();
+#endif
+      if (!frames)
+        fprintf(stderr, "first frame %lld ms\n", (long long)(ms() - launched));
+      frames++;
     }
     if (tilefinch_view_title(v, title, sizeof title) && strcmp(title, old)) {
       fprintf(stderr, "%lld ms: %s\n", (long long)(now - start), title);
       strcpy(old, title);
     }
+    if (!headless)
+      requests(v);
+    // A paint is split into tile batches. Return through the message pump
+    // between batches, without sleeping or advancing a synthetic frame.
+    if (step.paint == TILEFINCH_PAINT_PENDING)
+      continue;
     if (headless)
       usleep(10000);
     else {
-      requests(v);
-      wait_input(now - painted > 1200        ? 180
-                 : step.next_wakeup_ms > 250 ? 250
-                 : step.next_wakeup_ms < 16  ? 16
-                                             : step.next_wakeup_ms);
+      unsigned wait = step.next_wakeup_ms;
+      int64_t spent = ms() - now;
+      if (spent < wait)
+        wait_input(wait - spent);
     }
   }
   fprintf(stderr, "frames=%d error=%s\n", frames, tilefinch_view_error(v));

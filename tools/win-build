@@ -13,6 +13,9 @@ if [[ ${1:-} == legacy ]]; then
   toolchain=legacy
   testflags=(-march=pentium3 -mno-sse2 -D_WIN32_WINNT=0x0501 -Wl,--major-subsystem-version,5,--minor-subsystem-version,1)
 fi
+if [[ $toolchain == win ]]; then
+  set -- "-DCMAKE_C_FLAGS_MINSIZEREL=-O2 -DNDEBUG" "$@"
+fi
 mkdir -p $out/win
 if [[ ! -d $out/wengine/.git ]]; then
   git init -q $out/wengine
@@ -24,6 +27,9 @@ if [[ ! -d $out/wengine/.git ]]; then
   if [[ $toolchain == legacy ]]; then
     git -C $out/wengine apply "$root"/patches/legacy.patch
   fi
+fi
+if [[ $toolchain == win ]] && ! git -C "$out/wengine" apply --reverse --check "$root/patches/win-svg.patch" 2>/dev/null; then
+  git -C "$out/wengine" apply "$root/patches/win-svg.patch"
 fi
 test "$(git -C $out/wengine rev-parse HEAD)" = "$pin"
 cmp TILEFINCH-LICENSE $out/wengine/LICENSE

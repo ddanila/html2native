@@ -82,6 +82,9 @@ if tape.exists():
     raise RuntimeError(f"Test output exists: {tape}")
 desktop = root / "desktop.exe"
 gui = run(desktop, timeout=160)
+if target[-1] == "windows-x86_64":
+    steps = [int(x) for x in re.findall(rb"Step tact visible in (\d+) ms", gui.stderr)]
+    assert len(steps) == 5 and sorted(steps)[2] < 500, steps
 assert gui.stderr.count(b"transfer complete") == 3
 assert tape.read_bytes() == b"zone 0011\n133000000000\n160000000000\n"
 

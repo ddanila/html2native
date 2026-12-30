@@ -34,7 +34,7 @@ Keep xp-imports.txt beside the converter for legacy verification. Use a new outp
 
 This is an experimental desktop host for offline pages up to 4,000,000 bytes. It does not collect dependencies, transpile JavaScript or provide a sandbox. Only package code and open files you trust. HTTP is compiled out, external links are declined, and the synthetic page origin is local to the view. There is no persistent profile. Windows reads resources from the executable. Linux uses an anonymous memory file for the font. File operations require an explicit path.
 
-Resize to scale the 1280 × 900 view. Use the wheel to scroll, Tab and Enter to activate controls, Ctrl and + or − to zoom, Ctrl and 0 to reset zoom, and the window close button to exit. For file controls, focus Choose File and press Enter. Use the native Unicode file dialog on Windows. On Linux, type an ASCII path relative to the working directory or an absolute path. Enter confirms, Escape cancels and Ctrl+U clears the entry. Files are limited to 4,000,000 bytes. Saves require an unused name. Complex sites and full browser compatibility are outside this project.
+Windows preserves proportions when resized. The page uses a 1280-pixel layout width and a height of 480 to 900 pixels. Extra space outside the page is padded. Linux scales a fixed 1280 × 900 view. Use the wheel to scroll, Tab and Enter to activate controls, Ctrl and + or − to zoom, Ctrl and 0 to reset zoom, and the window close button to exit. For file controls, focus Choose File and press Enter. Use the native Unicode file dialog on Windows. On Linux, type an ASCII path relative to the working directory or an absolute path. Enter confirms, Escape cancels and Ctrl+U clears the entry. Files are limited to 4,000,000 bytes. Saves require an unused name. Complex sites and full browser compatibility are outside this project.
 
 ## Build from source
 
@@ -57,7 +57,7 @@ To cross-compile from Linux, first build the Linux runtime as above to regenerat
 
 ## Licensing
 
-Independent code is [MIT](LICENSE). The engine and changes to it in the [desktop](patches/desktop.patch) and [Windows](patches/windows.patch) patches are under [Tilefinch Community License 1.0, Part A](TILEFINCH-LICENSE). The root CMake integration hunk retains upstream Part B. The engine includes commercial-use conditions. Review sections 3–6 before use or redistribution. Each output includes the full terms, modification statement and dependency notices via `--licenses`. Application rights remain separate.
+Independent code is [MIT](LICENSE). The engine and changes to it in the [desktop](patches/desktop.patch), [Windows](patches/windows.patch) and [SVG](patches/win-svg.patch) patches are under [Tilefinch Community License 1.0, Part A](TILEFINCH-LICENSE). The root CMake integration hunk retains upstream Part B. The engine includes commercial-use conditions. Review sections 3–6 before use or redistribution. Each output includes the full terms, modification statement and dependency notices via `--licenses`. Application rights remain separate.
 
 ## Verification and limits
 

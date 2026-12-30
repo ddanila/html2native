@@ -1,0 +1,25 @@
+diff --git a/src/image_inline_svg.inc b/src/image_inline_svg.inc
+index 4ba02c8..a01b519 100644
+--- a/src/image_inline_svg.inc
++++ b/src/image_inline_svg.inc
+@@ -1022,6 +1022,20 @@ static bool inline_svg_apply_default_viewport(
+                 && isfinite(viewbox_width) && isfinite(viewbox_height)
+                 && viewbox_width > 0.0f && viewbox_height > 0.0f) {
+                 if (!height_known) {
++                    /* Full-width diagrams otherwise start as 300px previews.
++                       Increase resolution only for viewBox-only artwork, with
++                       a bounded raster even for untrusted aspect ratios. */
++                    if (width_attribute == NULL && height_attribute == NULL
++                        && style != NULL && style->has_width
++                        && style->width_percent && style->width == 100
++                        && viewbox_width > 300.0f) {
++                        float across = floorf(fminf(viewbox_width, 1200.0f));
++                        float down = across * viewbox_height / viewbox_width;
++                        if (isfinite(down) && down >= 1.0f && down <= 800.0f) {
++                            numeric_width = across;
++                            snprintf(width, sizeof(width), "%d", (int) across);
++                        }
++                    }
+                     float derived = numeric_width * viewbox_height
+                                     / viewbox_width;
+                     if (isfinite(derived) && derived > 0.0f

@@ -3,6 +3,7 @@
 #else
 #define H2N_UTF_FLAGS WC_ERR_INVALID_CHARS
 #endif
+#include "viewport.h"
 #include <windowsx.h>
 #include <commdlg.h>
 #include <tilefinch/transfers.h>
@@ -10,7 +11,9 @@
 static HWND window;
 static TilefinchView *page;
 static int modal;
-static unsigned char pixels[W * H * 4];
+static uint16_t pixels[W * H];
+static int shown_height = H;
+static int resize_pending;
 static int wheel;
 static wchar_t high;
 
@@ -66,6 +69,9 @@ static LRESULT CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
   case WM_DESTROY:
     PostQuitMessage(0);
     return 0;
+  case WM_SIZE:
+    resize_pending = wp != SIZE_MINIMIZED;
+    return 0;
   case WM_ERASEBKGND:
     return 1;
 #ifdef WM_DPICHANGED
@@ -80,17 +86,25 @@ static LRESULT CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
   case WM_PAINT: {
     PAINTSTRUCT ps;
     HDC dc = BeginPaint(w, &ps);
-    BITMAPINFO b = {.bmiHeader = {.biSize = sizeof(BITMAPINFOHEADER),
-                                  .biWidth = W,
-                                  .biHeight = -H,
-                                  .biPlanes = 1,
-                                  .biBitCount = 32,
-                                  .biCompression = BI_RGB}};
+    struct {
+      BITMAPINFOHEADER header;
+      DWORD masks[3];
+    } b = {{sizeof(BITMAPINFOHEADER), W, -shown_height, 1, 16, BI_BITFIELDS},
+           {0xf800, 0x07e0, 0x001f}};
     GetClientRect(w, &r);
+    Viewport box = viewport(r.right, r.bottom, shown_height);
+    if (box.width != r.right || box.height != r.bottom) {
+      int saved = SaveDC(dc);
+      if (saved) {
+        ExcludeClipRect(dc, box.x, box.y, box.x + box.width, box.y + box.height);
+        FillRect(dc, &r, GetStockObject(BLACK_BRUSH));
+        RestoreDC(dc, saved);
+      }
+    }
     SetStretchBltMode(dc, HALFTONE);
     SetBrushOrgEx(dc, 0, 0, NULL);
-    StretchDIBits(dc, 0, 0, r.right, r.bottom, 0, 0, W, H, pixels, &b,
-                  DIB_RGB_COLORS, SRCCOPY);
+    StretchDIBits(dc, box.x, box.y, box.width, box.height, 0, 0, W, shown_height, pixels,
+                  (BITMAPINFO *)&b, DIB_RGB_COLORS, SRCCOPY);
     EndPaint(w, &ps);
     return 0;
   }
@@ -121,7 +135,12 @@ static LRESULT CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     GetClientRect(w, &r);
     if (!r.right || !r.bottom)
       return 0;
+    Viewport box = viewport(r.right, r.bottom, shown_height);
+    int x = unscale(GET_X_LPARAM(lp) - box.x, box.width, W);
+    int y = unscale(GET_Y_LPARAM(lp) - box.y, box.height, shown_height);
     if (msg == WM_LBUTTONDOWN) {
+      if (x < 0 || y < 0 || x >= W || y >= shown_height)
+        return 0;
       SetFocus(w);
       SetCapture(w);
     }
@@ -129,8 +148,7 @@ static LRESULT CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                            msg == WM_LBUTTONDOWN ? TILEFINCH_POINTER_DOWN
                            : msg == WM_LBUTTONUP ? TILEFINCH_POINTER_UP
                                                  : TILEFINCH_POINTER_MOVE,
-                           GET_X_LPARAM(lp) * W / r.right,
-                           GET_Y_LPARAM(lp) * H / r.bottom);
+                           x, y);
     if (msg == WM_LBUTTONUP)
       ReleaseCapture();
     return 0;
@@ -151,7 +169,8 @@ static int display_open(void) {
       !RegisterClassW(&cls))
     return 0;
   RECT work;
-  SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+  if (!SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0))
+    return 0;
   RECT r = {0, 0, W, H};
   AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
   int width = r.right - r.left, height = r.bottom - r.top;
@@ -160,16 +179,18 @@ static int display_open(void) {
   if (height > work.bottom - work.top)
     height = work.bottom - work.top;
   window = CreateWindowExW(0, cls.lpszClassName, title, WS_OVERLAPPEDWINDOW,
-                           CW_USEDEFAULT, CW_USEDEFAULT, width, height, NULL,
+                           work.left + (work.right - work.left - width) / 2,
+                           work.top + (work.bottom - work.top - height) / 2,
+                           width, height, NULL,
                            NULL, module, NULL);
   return window != NULL;
 }
-static void display_frame(void) {
-  for (size_t i = 0; i < sizeof rgba; i += 4) {
-    pixels[i] = rgba[i + 2];
-    pixels[i + 1] = rgba[i + 1];
-    pixels[i + 2] = rgba[i];
-  }
+static void present(const TilefinchFrame *frame) {
+  // GDI accepts the engine's native, top-down RGB565 pixels directly.
+  shown_height = frame->height;
+  for (int y = 0; y < shown_height; ++y)
+    memcpy(pixels + y * W, frame->pixels + y * frame->stride_pixels,
+           W * sizeof(*pixels));
   if (!IsWindowVisible(window))
     ShowWindow(window, SW_SHOW);
   InvalidateRect(window, NULL, FALSE);
@@ -183,6 +204,15 @@ static int display_events(TilefinchView *v) {
       return 0;
     TranslateMessage(&msg);
     DispatchMessageW(&msg);
+  }
+  // Resize only outside Win32 callbacks, never during a captured drag.
+  if (resize_pending && IsWindowVisible(window) && GetCapture() != window) {
+    RECT r;
+    GetClientRect(window, &r);
+    int h = page_height(r.right, r.bottom);
+    resize_pending = 0;
+    if (h != shown_height)
+      tilefinch_view_resize(v, W, h);
   }
   return 1;
 }

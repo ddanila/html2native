@@ -1,4 +1,4 @@
-html2native 0.3.0-rc.1
+html2native 0.3.0
 Independent launcher, CLI and tests under MIT. Modified Tilefinch based on
 d8ec5f146ce80e2a49d516ddabd8103afe862de4 (2026-12-30 desktop changes).
 Engine and changes to it under Tilefinch Community License 1.0, Part A.
@@ -7,6 +7,7 @@ raises WASM and local file limits, collects unused JS cycles and skips
 exposing the Emscripten indirect table to JS. No upstream endorsement.
 Windows changes adapt the ABI, storage, font, random source and WAMR
 platform configuration for MinGW with software bounds checks.
+The Windows x64 patch raises the resolution of full-width inline SVGs.
 Upstream notices include optional components absent from the appliance.
 Legacy x86 modifications use CryptoAPI, XP timing and offline peer checks.
 The modified WAMR Windows port uses a critical section, omits unsupported
