@@ -11,7 +11,16 @@
 static HWND window;
 static TilefinchView *page;
 static int modal;
-static uint16_t pixels[W * H];
+static uint16_t initial[W * H];
+static uint16_t *pixels = initial;
+static int shown_width = W, render_width = W, render_height = H;
+#ifdef _WIN64
+// The appliance owns one UI thread and one view, including its SVG cache.
+int h2n_raster_width = W;
+static uint16_t *pending;
+static int fixed_frame;
+static DWORD resize_started;
+#endif
 static int shown_height = H;
 static int resize_pending;
 static int wheel;
@@ -31,10 +40,23 @@ static void keyboard(WPARAM key) {
       {VK_ESCAPE, TILEFINCH_KEY_ESCAPE}};
   if (GetKeyState(VK_CONTROL) < 0) {
     int zoom = tilefinch_view_zoom_percent(page);
+#ifdef _WIN64
+    const int steps[] = {50, 67, 75, 80, 90, 100, 110, 125, 150};
+    for (int i = 0; i < (int)(sizeof steps / sizeof *steps); ++i) {
+      if (steps[i] != zoom)
+        continue;
+      if ((key == VK_OEM_PLUS || key == VK_ADD) && zoom < 150)
+        tilefinch_view_zoom(page, steps[i + 1]);
+      if ((key == VK_OEM_MINUS || key == VK_SUBTRACT) && i)
+        tilefinch_view_zoom(page, steps[i - 1]);
+      break;
+    }
+#else
     if (key == VK_OEM_PLUS || key == VK_ADD)
       tilefinch_view_zoom(page, zoom + 10);
     if (key == VK_OEM_MINUS || key == VK_SUBTRACT)
       tilefinch_view_zoom(page, zoom - 10);
+#endif
     if (key == '0')
       tilefinch_view_zoom(page, 100);
     if (key == 'A')
@@ -71,6 +93,9 @@ static LRESULT CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     return 0;
   case WM_SIZE:
     resize_pending = wp != SIZE_MINIMIZED;
+#ifdef _WIN64
+    resize_started = GetTickCount();
+#endif
     return 0;
   case WM_ERASEBKGND:
     return 1;
@@ -89,10 +114,10 @@ static LRESULT CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     struct {
       BITMAPINFOHEADER header;
       DWORD masks[3];
-    } b = {{sizeof(BITMAPINFOHEADER), W, -shown_height, 1, 16, BI_BITFIELDS},
+    } b = {{sizeof(BITMAPINFOHEADER), shown_width, -shown_height, 1, 16, BI_BITFIELDS},
            {0xf800, 0x07e0, 0x001f}};
     GetClientRect(w, &r);
-    Viewport box = viewport(r.right, r.bottom, shown_height);
+    Viewport box = fit(r.right, r.bottom, shown_width, shown_height);
     if (box.width != r.right || box.height != r.bottom) {
       int saved = SaveDC(dc);
       if (saved) {
@@ -103,7 +128,7 @@ static LRESULT CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     SetStretchBltMode(dc, HALFTONE);
     SetBrushOrgEx(dc, 0, 0, NULL);
-    StretchDIBits(dc, box.x, box.y, box.width, box.height, 0, 0, W, shown_height, pixels,
+    StretchDIBits(dc, box.x, box.y, box.width, box.height, 0, 0, shown_width, shown_height, pixels,
                   (BITMAPINFO *)&b, DIB_RGB_COLORS, SRCCOPY);
     EndPaint(w, &ps);
     return 0;
@@ -125,7 +150,7 @@ static LRESULT CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
   case WM_MOUSEWHEEL:
     wheel += GET_WHEEL_DELTA_WPARAM(wp);
     if (abs(wheel) >= WHEEL_DELTA) {
-      tilefinch_view_scroll(page, -120 * (wheel / WHEEL_DELTA));
+      tilefinch_view_scroll(page, MulDiv(-120 * (wheel / WHEEL_DELTA), render_width, W));
       wheel %= WHEEL_DELTA;
     }
     return 0;
@@ -133,13 +158,13 @@ static LRESULT CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
   case WM_LBUTTONUP:
   case WM_MOUSEMOVE:
     GetClientRect(w, &r);
-    if (!r.right || !r.bottom)
+    if (!r.right || !r.bottom || shown_width != render_width || shown_height != render_height)
       return 0;
-    Viewport box = viewport(r.right, r.bottom, shown_height);
-    int x = unscale(GET_X_LPARAM(lp) - box.x, box.width, W);
+    Viewport box = fit(r.right, r.bottom, shown_width, shown_height);
+    int x = unscale(GET_X_LPARAM(lp) - box.x, box.width, shown_width);
     int y = unscale(GET_Y_LPARAM(lp) - box.y, box.height, shown_height);
     if (msg == WM_LBUTTONDOWN) {
-      if (x < 0 || y < 0 || x >= W || y >= shown_height)
+      if (x < 0 || y < 0 || x >= shown_width || y >= shown_height)
         return 0;
       SetFocus(w);
       SetCapture(w);
@@ -156,6 +181,9 @@ static LRESULT CALLBACK procedure(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
   return DefWindowProcW(w, msg, wp, lp);
 }
 static int display_open(void) {
+#ifdef _WIN64
+  fixed_frame = getenv("H2N_FIXED_FRAME") != NULL;
+#endif
   HINSTANCE module = GetModuleHandleW(NULL);
   WNDCLASSW cls = {.lpfnWndProc = procedure,
                    .style = CS_HREDRAW | CS_VREDRAW,
@@ -187,14 +215,50 @@ static int display_open(void) {
 }
 static void present(const TilefinchFrame *frame) {
   // GDI accepts the engine's native, top-down RGB565 pixels directly.
+  if (frame->width != render_width || frame->height != render_height)
+    return;
+#ifdef _WIN64
+  int retained = !pending && IsWindowVisible(window);
+  if (pending) {
+    if (pixels != initial)
+      free(pixels);
+    pixels = pending;
+    pending = NULL;
+  }
+#endif
+  if (shown_width != frame->width || shown_height != frame->height)
+    fprintf(stderr, "framebuffer %dx%d\n", frame->width, frame->height);
+  shown_width = frame->width;
   shown_height = frame->height;
+  int pitch = (shown_width + 1) & ~1; // GDI scanlines are DWORD-aligned.
+#ifdef _WIN64
+  TilefinchRect dirty;
+  if (!tilefinch_frame_copy(frame, TILEFINCH_RGB565, pixels, pitch * 2,
+                           pitch * 2 * shown_height, retained, &dirty) || !dirty.width)
+    return;
+  RECT client;
+  GetClientRect(window, &client);
+  RECT region = {dirty.x, dirty.y, dirty.x + dirty.width, dirty.y + dirty.height};
+  if (retained && shown_width == client.right && shown_height == client.bottom) {
+    InvalidateRect(window, &region, FALSE);
+    UpdateWindow(window);
+    return;
+  }
+#else
   for (int y = 0; y < shown_height; ++y)
-    memcpy(pixels + y * W, frame->pixels + y * frame->stride_pixels,
-           W * sizeof(*pixels));
+    memcpy(pixels + y * pitch, frame->pixels + y * frame->stride_pixels,
+           shown_width * sizeof(*pixels));
+#endif
   if (!IsWindowVisible(window))
     ShowWindow(window, SW_SHOW);
   InvalidateRect(window, NULL, FALSE);
   UpdateWindow(window);
+#ifdef _WIN64
+  if (resize_started) {
+    fprintf(stderr, "resize %lu ms\n", GetTickCount() - resize_started);
+    resize_started = 0;
+  }
+#endif
 }
 static int display_events(TilefinchView *v) {
   page = v;
@@ -211,8 +275,40 @@ static int display_events(TilefinchView *v) {
     GetClientRect(window, &r);
     int h = page_height(r.right, r.bottom);
     resize_pending = 0;
-    if (h != shown_height)
-      tilefinch_view_resize(v, W, h);
+    if (r.right <= 0 || r.bottom <= 0)
+      return 1;
+#ifdef _WIN64
+    Viewport target = framebuffer(r.right, r.bottom);
+    if (!fixed_frame && target.width >= 480 && target.height >= 240) {
+      if (target.width == render_width && target.height == render_height)
+        return 1;
+      int pitch = (target.width + 1) & ~1;
+      uint16_t *next = calloc((size_t)pitch * target.height, sizeof(*next));
+      h2n_raster_width = target.width;
+      if (next && tilefinch_view_resize(v, target.width, target.height)) {
+        if (pending != initial)
+          free(pending);
+        pending = next;
+        render_width = target.width;
+        render_height = target.height;
+        return 1;
+      }
+      free(next);
+      h2n_raster_width = render_width;
+      fprintf(stderr, "native resize refused, retaining previous view\n");
+      return 1;
+    }
+    h2n_raster_width = W;
+#endif
+    if ((render_width != W || render_height != h) && tilefinch_view_resize(v, W, h)) {
+#ifdef _WIN64
+      if (pending != initial)
+        free(pending);
+      pending = initial;
+#endif
+      render_width = W;
+      render_height = h;
+    }
   }
   return 1;
 }

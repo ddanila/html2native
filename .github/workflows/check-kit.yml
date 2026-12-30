@@ -2,6 +2,10 @@ name: Verify staged Windows kit
 on:
   workflow_dispatch:
     inputs:
+      benchmark:
+        description: Compare x64 Ural-1 with the v1.0.1 Windows release
+        type: boolean
+        default: false
       publish_legacy:
         description: Publish legacy draft after verification (supply SHA-256 from the Wine32-tested ZIP)
         type: boolean
@@ -60,6 +64,42 @@ jobs:
         with:
           name: desktop
           path: build/*.bmp
+      - uses: actions/upload-artifact@v7
+        if: inputs.benchmark && inputs.target == 'windows-x86_64' && success()
+        with:
+          name: probe
+          path: |
+            build/ural.exe
+            tests/resolution.exe
+            tests/resolution.py
+  compare:
+    needs: verify
+    if: inputs.benchmark && inputs.target == 'windows-x86_64'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [960, 1280, 1366, 1600, 1920, 2560]
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: probe
+      - shell: bash
+        run: |
+          mkdir -p build/compare
+          mv tests/resolution.exe build/
+          mv build/ural.exe build/compare/native.exe
+          curl -fLsS https://github.com/ddanila/dac/releases/download/ural-1-windows-v1.0.1/ural-1-windows-x86_64.exe -o build/compare/base.exe
+          echo '656f9d900db6b36d1fd523a38b6a2ce6a36a7055c977ecf497fe93447fbc91ac  build/compare/base.exe' | sha256sum -c -
+          python tests/resolution.py ${{ matrix.width }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: measurements-${{ matrix.width }}
+          path: |
+            build/compare/*/log
+            build/compare/*-1/*.bmp
   publish:
     needs: verify
     if: inputs.publish_legacy && inputs.target == 'windows-x86-legacy'

@@ -10,8 +10,16 @@ int main(void) {
   assert(page_height(1024,768) == 900);
   assert(page_height(3000,600) == 480);
   assert(!viewport(0,0,H).width);
+  assert(framebuffer(1366,768).width == 1366);
+  assert(framebuffer(2560,1440).width == 1920);
+  assert(framebuffer(2560,1440).height == 1080);
+  assert(framebuffer(1001,620).width == 1001);
+  assert(!framebuffer(0,0).width);
   for (int w = 1; w <= 3840; w += 13) {
     for (int h = 1; h <= 2160; h += 11) {
+      Viewport fb = framebuffer(w,h);
+      assert(fb.width > 0 && fb.height > 0 && fb.width <= 1920 && fb.height <= 1080);
+      assert(fb.width <= w && fb.height <= h);
       int rows = page_height(w,h);
       Viewport v = viewport(w,h,rows);
       assert(v.x >= 0 && v.y >= 0 && v.x + v.width <= w && v.y + v.height <= h);

@@ -1,0 +1,31 @@
+diff --git a/src/navigation/navigation_document_stream.c b/src/navigation/navigation_document_stream.c
+index 6e8c200..4c82461 100644
+--- a/src/navigation/navigation_document_stream.c
++++ b/src/navigation/navigation_document_stream.c
+@@ -863,6 +863,14 @@ bool navigation_resolve_page_viewport(
+                                   device_width, device_height)) {
+             resolved = declared;
+         }
++    } else if (device_width != 1280) {
++        /* Retain the desktop layout when the Windows host changes the
++           physical frame. User zoom remains relative to the CSS width. */
++        if (!viewport_page_zoom_valid(zoom_percent)) return false;
++        int css = (128000 + (int) zoom_percent / 2) / (int) zoom_percent;
++        int rows = (css * device_height + device_width / 2) / device_width;
++        if (!viewport_context_init(&resolved, css, rows, device_width,
++                                   device_height)) return false;
+     } else if (!viewport_apply_page_zoom(&resolved, zoom_percent)) {
+         return false;
+     }
+--- a/src/image_inline_svg.inc
++++ b/src/image_inline_svg.inc
+@@ -1029,7 +1029,8 @@
+                         && style != NULL && style->has_width
+                         && style->width_percent && style->width == 100
+                         && viewbox_width > 300.0f) {
+-                        float across = floorf(fminf(viewbox_width, 1200.0f));
++                        extern int h2n_raster_width;
++                        float across = (float) h2n_raster_width;
+                         float down = across * viewbox_height / viewbox_width;
+                         if (isfinite(down) && down >= 1.0f && down <= 800.0f) {
+                             numeric_width = across;

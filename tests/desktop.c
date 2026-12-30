@@ -90,8 +90,8 @@ static DWORD counter(void) {
   HBITMAP image = CreateDIBSection(dc, &info, DIB_RGB_COLORS, (void **)&pixels, NULL, 0);
   check(image != NULL, "counter bitmap");
   HGDIOBJ old = SelectObject(mem, image);
-  check(BitBlt(mem, 0, 0, 160, 30, dc, b.x + 1020 * b.width / W,
-               b.y + 380 * b.height / h, SRCCOPY), "counter capture");
+  check(BitBlt(mem, 0, 0, 160, 30, dc, b.x + 1060 * b.width / W,
+               b.y + 383 * b.height / h, SRCCOPY), "counter capture");
   GdiFlush();
   DWORD hash = 0;
   for (int i = 0; i < 160 * 30; ++i)

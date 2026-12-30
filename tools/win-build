@@ -28,8 +28,11 @@ if [[ ! -d $out/wengine/.git ]]; then
     git -C $out/wengine apply "$root"/patches/legacy.patch
   fi
 fi
-if [[ $toolchain == win ]] && ! git -C "$out/wengine" apply --reverse --check "$root/patches/win-svg.patch" 2>/dev/null; then
-  git -C "$out/wengine" apply "$root/patches/win-svg.patch"
+if [[ $toolchain == win ]] && ! git -C "$out/wengine" apply --reverse --check "$root/patches/win-viewport.patch" 2>/dev/null; then
+  if ! git -C "$out/wengine" apply --reverse --check "$root/patches/win-svg.patch" 2>/dev/null; then
+    git -C "$out/wengine" apply "$root/patches/win-svg.patch"
+  fi
+  git -C "$out/wengine" apply "$root/patches/win-viewport.patch"
 fi
 test "$(git -C $out/wengine rev-parse HEAD)" = "$pin"
 cmp TILEFINCH-LICENSE $out/wengine/LICENSE
@@ -51,3 +54,6 @@ fi
 tools/win-notices "$out"
 cmake --build $out/win --target runtime -j "${JOBS:-4}"
 "$compiler" -static -Os -finput-charset=UTF-8 tests/desktop.c -o "$out/desktop.exe" "${testflags[@]}" -lgdi32 -lpsapi
+if [[ $toolchain == win ]]; then
+  "$compiler" -static -O2 -finput-charset=UTF-8 tests/resolution.c -o "$out/resolution.exe" -lgdi32 -lpsapi
+fi
