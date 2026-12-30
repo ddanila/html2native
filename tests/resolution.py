@@ -43,13 +43,22 @@ def summary(width, variant):
         expected = min(width, 1920)
         height = 768 if width == 1366 else expected * 9 // 16
         assert all(f"framebuffer {expected}x{height}" in log for log in logs)
+    # The host and the probe buffer stderr independently on Windows.
+    # Only associate the host's framebuffer and resize messages. Exclude
+    # startup, which has no preceding change of framebuffer dimensions.
+    resizes = []
+    if variant == "native":
+        for log in logs:
+            recorded = re.findall(r"framebuffer \d+x\d+\s+resize (\d+) ms", log)
+            assert len(recorded) >= 7, recorded
+            resizes.extend(map(int, recorded[-7:]))
     median = statistics.median
     return [
         variant, width, median(steps), sorted(steps)[85], max(samples(r"step 0 ([\d.]+)")),
         max(samples(r"first frame (\d+)")), median(samples(r"idle ([\d.]+)")),
         median(samples(r"active ([\d.]+)")), median(samples(r"updates ([\d.]+)")),
         max(samples(r"peak (\d+)")) / 1024,
-        median([float(v) for log in logs for v in re.findall(r"resize (\d+) ms", log.split("visible")[-1])]) if variant == "native" else "-",
+        median(resizes) if resizes else "-",
     ]
 
 
